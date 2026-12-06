@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { isTransactionConflict } from '../database/transaction-conflict.js';
 import {
   BadRequestException,
   ConflictException,
@@ -85,7 +87,7 @@ export class OrdersService {
 
   async create(input: CreateOrderDto) {
     const items = normalizeItems(input.items);
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       try {
         return await this.database.$transaction(
           async (tx) => {
@@ -167,10 +169,14 @@ export class OrdersService {
         );
       } catch (error) {
         if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          ['P2034', 'P2002'].includes(error.code)
+          isTransactionConflict(error) ||
+          (error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002')
         ) {
-          if (attempt < 2) continue;
+          if (attempt < 4) {
+            await delay(10 * 2 ** attempt);
+            continue;
+          }
           throw new ConflictException(
             'Order creation conflicted with another request; please retry',
           );

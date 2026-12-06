@@ -3,11 +3,23 @@ import { validateEnvironment } from './environment.js';
 const databaseUrl = 'postgresql://fena:local_password@localhost:15432/fena';
 
 describe('environment configuration', () => {
+  it.each(['-1', '1.5', '101', 'invalid', ''])(
+    'rejects invalid simulated failure count %j',
+    (EMAIL_SIMULATED_FAILURES) => {
+      expect(() =>
+        validateEnvironment({
+          DATABASE_URL: databaseUrl,
+          EMAIL_SIMULATED_FAILURES,
+        }),
+      ).toThrow('EMAIL_SIMULATED_FAILURES');
+    },
+  );
   it('uses development defaults and preserves the database URL', () => {
     expect(validateEnvironment({ DATABASE_URL: databaseUrl })).toEqual({
       NODE_ENV: 'development',
       PORT: 3000,
       DATABASE_URL: databaseUrl,
+      EMAIL_SIMULATED_FAILURES: 0,
     });
   });
 
@@ -22,6 +34,7 @@ describe('environment configuration', () => {
       NODE_ENV: 'production',
       PORT: 8080,
       DATABASE_URL: databaseUrl,
+      EMAIL_SIMULATED_FAILURES: 0,
     });
   });
 

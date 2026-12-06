@@ -185,21 +185,31 @@ model Refund {
 }
 
 model NotificationJob {
-  id            String                @id @default(uuid())
-  orderId       String                @unique
-  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  eventKey      String                @unique
-  payload       Json                  @db.JsonB
-  status        NotificationJobStatus @default(PENDING)
-  attempts      Int                   @default(0)
-  maxAttempts   Int                   @default(5)
-  nextAttemptAt DateTime              @default(now()) @db.Timestamptz(3)
-  leaseUntil    DateTime?             @db.Timestamptz(3)
-  leaseToken    String?
-  lastError     String?
-  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
-  completedAt   DateTime?             @db.Timestamptz(3)
+  id             String                @id @default(uuid())
+  orderId        String                @unique
+  order          Order                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  eventKey       String                @unique
+  payload        Json                  @db.JsonB
+  status         NotificationJobStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  maxAttempts    Int                   @default(5)
+  nextAttemptAt  DateTime              @default(now()) @db.Timestamptz(3)
+  leaseUntil     DateTime?             @db.Timestamptz(3)
+  leaseToken     String?
+  lastError      String?
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
+  completedAt    DateTime?             @db.Timestamptz(3)
+  simulatedEmail SimulatedEmail?
 
   @@index([status, nextAttemptAt])
   @@index([status, leaseUntil])
+}
+
+model SimulatedEmail {
+  eventKey  String          @id
+  job       NotificationJob @relation(fields: [eventKey], references: [eventKey], onDelete: Cascade)
+  recipient String
+  subject   String
+  body      String
+  sentAt    DateTime        @default(now()) @db.Timestamptz(3)
 }

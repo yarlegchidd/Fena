@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { isTransactionConflict } from '../database/transaction-conflict.js';
 import {
   ConflictException,
   Injectable,
@@ -41,11 +43,11 @@ export class PaymentsService {
           return operation(tx, order);
         });
       } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === 'P2034'
-        ) {
-          if (attempt < 2) continue;
+        if (isTransactionConflict(error)) {
+          if (attempt < 2) {
+            await delay(10 * 2 ** attempt);
+            continue;
+          }
           throw new ConflictException(
             'Operation conflicted with another request; please retry',
           );
