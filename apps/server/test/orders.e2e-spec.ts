@@ -223,6 +223,43 @@ describe('Orders API', () => {
     await post({ ...payload(), items: [] }).expect(400);
   });
 
+  it.each(['preview', 'create'])(
+    'rejects nested item arrays in %s without side effects',
+    async (operation) => {
+      for (const items of [
+        [[]],
+        [[{ productId, quantity: 1 }]],
+        [{ productId, quantity: 1 }, []],
+      ]) {
+        const body = { email, items, couponCode: 'FURNITURE10' };
+        const response =
+          operation === 'preview'
+            ? await request(app.getHttpServer())
+                .post('/api/orders/preview')
+                .send(body)
+            : await post({ ...body, idempotencyKey: randomUUID() });
+        expect(response.status).toBe(400);
+        expect(response.body).toMatchObject({
+          statusCode: 400,
+          error: 'Bad Request',
+        });
+      }
+
+      expect(await database.order.count({ where: { customerId } })).toBe(0);
+      expect(
+        (await database.product.findUniqueOrThrow({ where: { id: productId } }))
+          .inStock,
+      ).toBe(10);
+      expect(
+        (
+          await database.discountCoupon.findUniqueOrThrow({
+            where: { id: couponId },
+          })
+        ).expired,
+      ).toBe(false);
+    },
+  );
+
   it('rejects unknown products without changing stock', async () => {
     await post({
       ...payload(),

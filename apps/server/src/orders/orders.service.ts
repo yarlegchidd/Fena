@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
+import { databaseTime } from '../database/database-time.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { CreateOrderDto, PreviewOrderDto } from './order.dto.js';
 import { calculatePricing, normalizeItems } from './pricing.js';
@@ -135,7 +136,7 @@ export class OrdersService {
                 backorderedQuantity: item.quantity - stockedQuantity,
               });
             }
-            const createdAt = new Date();
+            const createdAt = await databaseTime(tx);
             const { items: lines, ...totals } = pricing;
             const order = await tx.order.create({
               data: {
