@@ -353,4 +353,19 @@ describe('Payment and refund operations', () => {
       .send({ idempotencyKey: randomUUID() })
       .expect(404);
   });
+
+  it('uses database time for payment actions even if the application clock is ahead', async () => {
+    const key = randomUUID();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2040-01-01T00:00:00.000Z'));
+    try {
+      const first = await pay('failure', key).expect(200);
+      expect(first.body.order.availableActions).toEqual(['pay']);
+      const retry = await pay('failure', key).expect(200);
+      expect(retry.body.order.availableActions).toEqual(['pay']);
+      expect(retry.body.payment.id).toBe(first.body.payment.id);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

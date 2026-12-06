@@ -96,7 +96,7 @@ export class PaymentsService {
             'Idempotency key was already used with a different payment outcome',
           );
         return {
-          order: orderResponse(order),
+          order: orderResponse(order, await databaseTime(tx)),
           payment: this.paymentResponse(previous),
         };
       }
@@ -121,7 +121,7 @@ export class PaymentsService {
       });
       if (status === 'FAILED')
         return {
-          order: orderResponse(order),
+          order: orderResponse(order, await databaseTime(tx)),
           payment: this.paymentResponse(payment),
         };
 
@@ -148,7 +148,7 @@ export class PaymentsService {
         where: { id: orderId },
         include: { items: true },
       });
-      const snapshot = orderResponse(updated);
+      const snapshot = orderResponse(updated, now);
       await tx.notificationJob.create({
         data: {
           orderId,
@@ -169,7 +169,7 @@ export class PaymentsService {
         if (previous.idempotencyKey !== input.idempotencyKey)
           throw new ConflictException('Order has already been refunded');
         return {
-          order: orderResponse(order),
+          order: orderResponse(order, await databaseTime(tx)),
           refund: this.refundResponse(previous),
         };
       }
@@ -224,7 +224,7 @@ export class PaymentsService {
         include: { items: true },
       });
       return {
-        order: orderResponse(updated),
+        order: orderResponse(updated, now),
         refund: this.refundResponse(refund),
       };
     });

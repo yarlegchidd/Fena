@@ -2,7 +2,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 
 export function orderResponse(
   order: Prisma.OrderGetPayload<{ include: { items: true } }>,
-  now = new Date(),
+  now: Date,
 ) {
   return {
     id: order.id,

@@ -43,6 +43,11 @@
       "dependsOn": ["prisma:generate"],
       "cache": false,
       "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV", "EMAIL_SIMULATED_FAILURES"]
+    },
+    "test:e2e": {
+      "dependsOn": ["prisma:generate"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV", "EMAIL_SIMULATED_FAILURES"]
     }
   }
 }
