@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
+import { demoCustomers, demoProducts } from '../prisma/fixtures.js';
+import { seedDemoData } from '../prisma/seed-data.js';
 
 describe('customer and product persistence', () => {
   let app: INestApplication;
@@ -41,6 +43,76 @@ describe('customer and product persistence', () => {
 
   afterAll(async () => {
     await app?.close();
+  });
+
+  it('seeds repeatably without duplicating fixtures or resetting application state', async () => {
+    await withRollback(async (transaction) => {
+      const unrelated = await transaction.customer.create({
+        data: customerData(),
+      });
+      await seedDemoData(transaction);
+      const owner = await transaction.customer.findUniqueOrThrow({
+        where: { email: 'alex.gb@example.test' },
+      });
+      await transaction.customer.update({
+        where: { id: owner.id },
+        data: { completedOrdersCount: 3, abandonedOrdersCount: 2 },
+      });
+      await transaction.product.update({
+        where: { id: 'demo-product-last-chair' },
+        data: { inStock: 0 },
+      });
+      await transaction.discountCoupon.update({
+        where: { customerId_code: { customerId: owner.id, code: 'WELCOME10' } },
+        data: { expired: true },
+      });
+
+      await seedDemoData(transaction);
+
+      expect(
+        await transaction.customer.count({
+          where: {
+            email: { in: demoCustomers.map((customer) => customer.email) },
+          },
+        }),
+      ).toBe(4);
+      expect(
+        await transaction.product.count({
+          where: { id: { in: demoProducts.map((product) => product.id) } },
+        }),
+      ).toBe(8);
+      expect(
+        await transaction.discountCoupon.count({
+          where: {
+            customer: {
+              email: { in: demoCustomers.map((customer) => customer.email) },
+            },
+          },
+        }),
+      ).toBe(7);
+      expect(
+        await transaction.customer.findUniqueOrThrow({
+          where: { id: owner.id },
+        }),
+      ).toMatchObject({ completedOrdersCount: 3, abandonedOrdersCount: 2 });
+      expect(
+        await transaction.product.findUniqueOrThrow({
+          where: { id: 'demo-product-last-chair' },
+        }),
+      ).toMatchObject({ inStock: 0 });
+      expect(
+        await transaction.discountCoupon.findUniqueOrThrow({
+          where: {
+            customerId_code: { customerId: owner.id, code: 'WELCOME10' },
+          },
+        }),
+      ).toMatchObject({ expired: true });
+      expect(
+        await transaction.customer.findUnique({
+          where: { id: unrelated.id },
+        }),
+      ).not.toBeNull();
+    });
   });
 
   it('preserves independent country/currency choices, coupon ownership, and fractional discounts', async () => {
