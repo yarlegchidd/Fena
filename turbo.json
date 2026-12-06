@@ -11,6 +11,19 @@
       "cache": false,
       "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV"]
     },
+    "server#dev": {
+      "with": ["worker:dev"],
+      "dependsOn": ["prisma:generate"],
+      "persistent": true,
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV"]
+    },
+    "worker:dev": {
+      "dependsOn": ["prisma:generate"],
+      "persistent": true,
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV"]
+    },
     "build": {
       "dependsOn": [
         "^build",
