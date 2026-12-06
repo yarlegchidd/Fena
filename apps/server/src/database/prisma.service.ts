@@ -15,6 +15,7 @@ export class PrismaService
       adapter: new PrismaPg({
         connectionString: config.get('DATABASE_URL', { infer: true }),
         connectionTimeoutMillis: 5000,
+        query_timeout: 5000,
       }),
     });
   }
