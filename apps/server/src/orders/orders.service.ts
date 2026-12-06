@@ -12,6 +12,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { CreateOrderDto, PreviewOrderDto } from './order.dto.js';
 import { calculatePricing, normalizeItems } from './pricing.js';
 import { orderResponse } from './order-response.js';
+import { OrderHistoryDto } from './order-query.dto.js';
 
 @Injectable()
 export class OrdersService {
@@ -108,7 +109,7 @@ export class OrdersService {
                   'Idempotency key was already used with a different order',
                 );
               }
-              return orderResponse(existing);
+              return orderResponse(existing, await databaseTime(tx));
             }
             const { customer, products, coupon, pricing } = await this.quote(
               tx,
@@ -163,7 +164,7 @@ export class OrdersService {
               },
               include: { items: true },
             });
-            return orderResponse(order);
+            return orderResponse(order, createdAt);
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         );
@@ -193,6 +194,75 @@ export class OrdersService {
       include: { items: true },
     });
     if (!order) throw new NotFoundException('Order does not exist');
-    return orderResponse(order);
+    return orderResponse(order, await databaseTime(this.database));
+  }
+
+  async history(query: OrderHistoryDto) {
+    return this.database.$transaction(
+      async (tx) => {
+        const customer = await tx.customer.findUnique({
+          where: { email: query.email },
+          select: { id: true },
+        });
+        if (!customer)
+          throw new NotFoundException('Customer email does not exist');
+        const cursor = query.cursor
+          ? await tx.order.findFirst({
+              where: { id: query.cursor, customerId: customer.id },
+              select: { id: true, createdAt: true },
+            })
+          : null;
+        if (query.cursor && !cursor)
+          throw new BadRequestException('Invalid order history cursor');
+        const orders = await tx.order.findMany({
+          where: {
+            customerId: customer.id,
+            ...(cursor
+              ? {
+                  OR: [
+                    { createdAt: { lt: cursor.createdAt } },
+                    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+                  ],
+                }
+              : {}),
+          },
+          include: { items: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 21,
+        });
+        const now = await databaseTime(tx);
+        const page = orders.slice(0, 20);
+        return {
+          orders: page.map((order) => orderResponse(order, now)),
+          nextCursor: orders.length > 20 ? page[page.length - 1].id : null,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async confirmation(id: string) {
+    if (
+      !(await this.database.order.findUnique({
+        where: { id },
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException('Order does not exist');
+    const job = await this.database.notificationJob.findUnique({
+      where: { orderId: id },
+      include: { simulatedEmail: true },
+    });
+    return {
+      status: job?.status ?? 'NOT_QUEUED',
+      email: job?.simulatedEmail
+        ? {
+            recipient: job.simulatedEmail.recipient,
+            subject: job.simulatedEmail.subject,
+            body: job.simulatedEmail.body,
+            sentAt: job.simulatedEmail.sentAt,
+          }
+        : null,
+    };
   }
 }

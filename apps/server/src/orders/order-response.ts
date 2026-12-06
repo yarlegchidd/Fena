@@ -2,11 +2,22 @@ import type { Prisma } from '../generated/prisma/client.js';
 
 export function orderResponse(
   order: Prisma.OrderGetPayload<{ include: { items: true } }>,
+  now = new Date(),
 ) {
   return {
     id: order.id,
     status: order.status,
     paymentStatus: order.paymentStatus,
+    availableActions: [
+      ...(order.status === 'PENDING_PAYMENT' &&
+      order.paymentStatus === 'UNPAID' &&
+      order.expiresAt > now
+        ? ['pay']
+        : []),
+      ...(order.status === 'CONFIRMED' && order.paymentStatus === 'PAID'
+        ? ['refund']
+        : []),
+    ],
     customerEmail: order.customerEmail,
     deliveryCountry: order.deliveryCountry,
     currency: order.currency,

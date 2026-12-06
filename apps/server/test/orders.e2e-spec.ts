@@ -395,4 +395,141 @@ describe('Orders API', () => {
       .get(`/api/orders/${randomUUID()}`)
       .expect(404);
   });
+
+  it('looks up customer preferences and coupon availability without management endpoints', async () => {
+    const first = await request(app.getHttpServer())
+      .get('/api/customers/lookup')
+      .query({ email: ` ${email.toUpperCase()} ` })
+      .expect(200);
+    expect(first.body).toMatchObject({
+      email,
+      deliveryCountry: 'GB',
+      currency: 'GBP',
+      coupons: [{ code: 'FURNITURE10', available: true }],
+    });
+    expect(first.body).not.toHaveProperty('id');
+    await post({ ...payload(), couponCode: 'FURNITURE10' }).expect(201);
+    const second = await request(app.getHttpServer())
+      .get('/api/customers/lookup')
+      .query({ email })
+      .expect(200);
+    expect(second.body.coupons[0].available).toBe(false);
+  });
+
+  it('requires a valid existing email for history and lookup', async () => {
+    for (const path of ['/api/orders', '/api/customers/lookup']) {
+      await request(app.getHttpServer()).get(path).expect(400);
+      await request(app.getHttpServer())
+        .get(path)
+        .query({ email: 'invalid' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .get(path)
+        .query({ email: `${randomUUID()}@example.test` })
+        .expect(404);
+    }
+  });
+
+  it('returns empty history and rejects an invalid history cursor', async () => {
+    await request(app.getHttpServer())
+      .get('/api/orders')
+      .query({ email })
+      .expect(200)
+      .expect({ orders: [], nextCursor: null });
+    await request(app.getHttpServer())
+      .get('/api/orders')
+      .query({ email, cursor: randomUUID() })
+      .expect(400);
+  });
+
+  it('paginates customer-scoped history in a stable order', async () => {
+    const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    const entries = Array.from({ length: 21 }, (_, index) => ({
+      id: randomUUID(),
+      customerId,
+      idempotencyKey: randomUUID(),
+      customerEmail: email,
+      deliveryCountry: 'GB' as const,
+      currency: 'GBP' as const,
+      subtotalMinor: 0,
+      taxMinor: 0,
+      totalMinor: 0,
+      createdAt: new Date(createdAt.getTime() + index),
+      expiresAt: new Date(createdAt.getTime() + index + 600_000),
+    }));
+    await database.order.createMany({ data: entries });
+    const first = await request(app.getHttpServer())
+      .get('/api/orders')
+      .query({ email })
+      .expect(200);
+    expect(first.body.orders).toHaveLength(20);
+    expect(first.body.orders[0].id).toBe(entries[20].id);
+    expect(first.body.nextCursor).toBe(entries[1].id);
+    const second = await request(app.getHttpServer())
+      .get('/api/orders')
+      .query({ email, cursor: first.body.nextCursor })
+      .expect(200);
+    expect(second.body.orders).toHaveLength(1);
+    expect(second.body.orders[0].id).toBe(entries[0].id);
+    expect(second.body.nextCursor).toBeNull();
+    expect(
+      first.body.orders.every(
+        (order: { customerEmail: string }) => order.customerEmail === email,
+      ),
+    ).toBe(true);
+  });
+
+  it('reports available actions using the server deadline', async () => {
+    const created = await post(payload()).expect(201);
+    expect(created.body.availableActions).toEqual(['pay']);
+    await database.$executeRaw`UPDATE "Order" SET "createdAt" = CURRENT_TIMESTAMP - INTERVAL '11 minutes', "expiresAt" = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE "id" = ${created.body.id}`;
+    const details = await request(app.getHttpServer())
+      .get(`/api/orders/${created.body.id}`)
+      .expect(200);
+    expect(details.body.availableActions).toEqual([]);
+  });
+
+  it('exposes confirmation status and the simulated email without internal job fields', async () => {
+    const created = await post(payload()).expect(201);
+    await request(app.getHttpServer())
+      .get(`/api/orders/${created.body.id}/confirmation`)
+      .expect(200)
+      .expect({ status: 'NOT_QUEUED', email: null });
+    await request(app.getHttpServer())
+      .post(`/api/orders/${created.body.id}/payments`)
+      .send({ outcome: 'success', idempotencyKey: randomUUID() })
+      .expect(200);
+    const pending = await request(app.getHttpServer())
+      .get(`/api/orders/${created.body.id}/confirmation`)
+      .expect(200);
+    expect(pending.body).toEqual({ status: 'PENDING', email: null });
+    const job = await database.notificationJob.findUniqueOrThrow({
+      where: { orderId: created.body.id },
+    });
+    await database.simulatedEmail.create({
+      data: {
+        eventKey: job.eventKey,
+        recipient: email,
+        subject: 'Confirmation',
+        body: 'Paid in full',
+      },
+    });
+    await database.notificationJob.update({
+      where: { id: job.id },
+      data: { status: 'COMPLETED', completedAt: new Date() },
+    });
+    const sent = await request(app.getHttpServer())
+      .get(`/api/orders/${created.body.id}/confirmation`)
+      .expect(200);
+    expect(sent.body).toMatchObject({
+      status: 'COMPLETED',
+      email: {
+        recipient: email,
+        subject: 'Confirmation',
+        body: 'Paid in full',
+      },
+    });
+    expect(sent.body).not.toHaveProperty('leaseToken');
+    expect(sent.body).not.toHaveProperty('payload');
+  });
 });
