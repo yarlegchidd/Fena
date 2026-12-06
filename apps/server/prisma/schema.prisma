@@ -33,6 +33,7 @@ model Customer {
   completedOrdersCount Int              @default(0)
   abandonedOrdersCount Int              @default(0)
   discountCoupons      DiscountCoupon[]
+  orders               Order[]
 }
 
 model DiscountCoupon {
@@ -43,17 +44,162 @@ model DiscountCoupon {
   expired            Boolean   @default(false)
   discountPercentage Decimal   @db.Decimal(5, 2)
   category           Category?
+  orders             Order[]
 
   @@unique([customerId, code])
+  @@unique([id, customerId])
 }
 
 model Product {
-  id                         String    @id @default(uuid())
+  id                         String      @id @default(uuid())
   name                       String
   shortDescription           String
-  inStock                    Int       @default(0)
-  allowSellingWhenOutOfStock Boolean   @default(false)
+  inStock                    Int         @default(0)
+  allowSellingWhenOutOfStock Boolean     @default(false)
   category                   Category?
   gbpMinor                   Int?
   eurMinor                   Int?
+  orderItems                 OrderItem[]
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  EXPIRED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  EXPIRED
+  REFUNDED
+}
+
+enum PaymentAttemptStatus {
+  SUCCEEDED
+  FAILED
+}
+
+enum InventoryReservationStatus {
+  RESERVED
+  CONSUMED
+  RELEASED
+  REFUNDED
+}
+
+enum NotificationJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model Order {
+  id                       String           @id @default(uuid())
+  customerId               String
+  customer                 Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  idempotencyKey           String
+  customerEmail            String
+  deliveryCountry          DeliveryCountry
+  currency                 Currency
+  status                   OrderStatus      @default(PENDING_PAYMENT)
+  paymentStatus            PaymentStatus    @default(UNPAID)
+  couponId                 String?
+  coupon                   DiscountCoupon?  @relation(fields: [couponId, customerId], references: [id, customerId], onDelete: Restrict)
+  couponCode               String?
+  couponDiscountPercentage Decimal?         @db.Decimal(5, 2)
+  couponCategory           Category?
+  subtotalMinor            Int
+  discountMinor            Int              @default(0)
+  taxMinor                 Int
+  totalMinor               Int
+  createdAt                DateTime         @default(now()) @db.Timestamptz(3)
+  expiresAt                DateTime         @db.Timestamptz(3)
+  paidAt                   DateTime?        @db.Timestamptz(3)
+  expiredAt                DateTime?        @db.Timestamptz(3)
+  refundedAt               DateTime?        @db.Timestamptz(3)
+  items                    OrderItem[]
+  paymentAttempts          PaymentAttempt[]
+  refund                   Refund?
+  notificationJob          NotificationJob?
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt(sort: Desc), id])
+  @@index([status, expiresAt])
+}
+
+model OrderItem {
+  id                 String                @id @default(uuid())
+  orderId            String
+  order              Order                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  productId          String
+  product            Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productName        String
+  category           Category?
+  unitPriceMinor     Int
+  quantity           Int
+  subtotalMinor      Int
+  discountMinor      Int                   @default(0)
+  vatRateBasisPoints Int
+  taxMinor           Int
+  totalMinor         Int
+  reservation        InventoryReservation?
+
+  @@unique([orderId, productId])
+  @@index([productId])
+}
+
+model InventoryReservation {
+  orderItemId         String                     @id
+  orderItem           OrderItem                  @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  stockedQuantity     Int
+  backorderedQuantity Int                        @default(0)
+  status              InventoryReservationStatus @default(RESERVED)
+
+  @@index([status])
+}
+
+model PaymentAttempt {
+  id             String               @id @default(uuid())
+  orderId        String
+  order          Order                @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  idempotencyKey String
+  status         PaymentAttemptStatus
+  amountMinor    Int
+  currency       Currency
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@unique([orderId, idempotencyKey])
+  @@index([orderId, createdAt])
+}
+
+model Refund {
+  id             String   @id @default(uuid())
+  orderId        String   @unique
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  idempotencyKey String
+  amountMinor    Int
+  currency       Currency
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model NotificationJob {
+  id            String                @id @default(uuid())
+  orderId       String                @unique
+  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  eventKey      String                @unique
+  payload       Json                  @db.JsonB
+  status        NotificationJobStatus @default(PENDING)
+  attempts      Int                   @default(0)
+  maxAttempts   Int                   @default(5)
+  nextAttemptAt DateTime              @default(now()) @db.Timestamptz(3)
+  leaseUntil    DateTime?             @db.Timestamptz(3)
+  leaseToken    String?
+  lastError     String?
+  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
+  completedAt   DateTime?             @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@index([status, leaseUntil])
 }
