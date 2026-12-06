@@ -1,22 +1,35 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "tasks": {
+    "prisma:generate": {
+      "outputs": ["src/generated/prisma/**"],
+      "passThroughEnv": ["DATABASE_URL"]
+    },
     "dev": {
+      "dependsOn": ["prisma:generate"],
       "persistent": true,
-      "cache": false
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV"]
     },
     "build": {
       "dependsOn": [
-        "^build"
+        "^build",
+        "prisma:generate"
       ],
       "outputs": [
         "dist/**"
       ]
     },
-    "lint": {},
-    "typecheck": {},
+    "lint": {
+      "dependsOn": ["prisma:generate"]
+    },
+    "typecheck": {
+      "dependsOn": ["prisma:generate"]
+    },
     "test": {
-      "cache": false
+      "dependsOn": ["prisma:generate"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV"]
     }
   }
 }
