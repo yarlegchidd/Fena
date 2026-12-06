@@ -1,10 +1,59 @@
 generator client {
-  provider               = "prisma-client"
-  output                 = "../src/generated/prisma"
-  moduleFormat           = "esm"
-  importFileExtension    = "js"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+enum DeliveryCountry {
+  GB
+  IE
+}
+
+enum Currency {
+  GBP
+  EUR
+}
+
+enum Category {
+  furniture
+  electronics
+}
+
+model Customer {
+  id                   String           @id @default(uuid())
+  name                 String
+  email                String           @unique
+  deliveryCountry      DeliveryCountry
+  orderCurrency        Currency
+  completedOrdersCount Int              @default(0)
+  abandonedOrdersCount Int              @default(0)
+  discountCoupons      DiscountCoupon[]
+}
+
+model DiscountCoupon {
+  id                 String    @id @default(uuid())
+  customerId         String
+  customer           Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  code               String
+  expired            Boolean   @default(false)
+  discountPercentage Decimal   @db.Decimal(5, 2)
+  category           Category?
+
+  @@unique([customerId, code])
+}
+
+model Product {
+  id                         String    @id @default(uuid())
+  name                       String
+  shortDescription           String
+  inStock                    Int       @default(0)
+  allowSellingWhenOutOfStock Boolean   @default(false)
+  category                   Category?
+  gbpMinor                   Int?
+  eurMinor                   Int?
 }
