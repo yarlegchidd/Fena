@@ -1,0 +1,191 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { CreateOrderDto, PreviewOrderDto } from './order.dto.js';
+import { calculatePricing, normalizeItems } from './pricing.js';
+import { orderResponse } from './order-response.js';
+
+@Injectable()
+export class OrdersService {
+  constructor(private readonly database: PrismaService) {}
+
+  private async quote(tx: Prisma.TransactionClient, input: PreviewOrderDto) {
+    const customer = await tx.customer.findUnique({
+      where: { email: input.email },
+    });
+    if (!customer)
+      throw new BadRequestException('Customer email does not exist');
+    const products = await tx.product.findMany({
+      where: { id: { in: input.items.map((item) => item.productId) } },
+    });
+    const coupon =
+      input.couponCode === undefined
+        ? null
+        : await tx.discountCoupon.findUnique({
+            where: {
+              customerId_code: {
+                customerId: customer.id,
+                code: input.couponCode,
+              },
+            },
+          });
+    if (input.couponCode !== undefined && (!coupon || coupon.expired))
+      throw new BadRequestException('Coupon is not eligible for this customer');
+    if (
+      coupon &&
+      (await tx.order.findFirst({
+        where: { couponId: coupon.id, status: { not: 'EXPIRED' } },
+        select: { id: true },
+      }))
+    ) {
+      throw new ConflictException('Coupon is already reserved or used');
+    }
+    const pricing = calculatePricing(
+      input.items,
+      products,
+      customer.orderCurrency,
+      customer.deliveryCountry,
+      coupon
+        ? {
+            basisPoints: coupon.discountPercentage.mul(100).toNumber(),
+            category: coupon.category,
+          }
+        : undefined,
+    );
+    return { customer, products, coupon, pricing };
+  }
+
+  async preview(input: PreviewOrderDto) {
+    return this.database.$transaction(
+      async (tx) => {
+        const { customer, coupon, pricing } = await this.quote(tx, input);
+        return {
+          customerEmail: customer.email,
+          deliveryCountry: customer.deliveryCountry,
+          currency: customer.orderCurrency,
+          coupon: coupon
+            ? {
+                code: coupon.code,
+                discountPercentage: coupon.discountPercentage.toNumber(),
+                category: coupon.category,
+              }
+            : null,
+          ...pricing,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async create(input: CreateOrderDto) {
+    const items = normalizeItems(input.items);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await this.database.$transaction(
+          async (tx) => {
+            const existing = await tx.order.findFirst({
+              where: {
+                customer: { email: input.email },
+                idempotencyKey: input.idempotencyKey,
+              },
+              include: { items: true },
+            });
+            if (existing) {
+              const previous = normalizeItems(existing.items);
+              if (
+                (input.couponCode ?? null) !== existing.couponCode ||
+                JSON.stringify(items) !== JSON.stringify(previous)
+              ) {
+                throw new ConflictException(
+                  'Idempotency key was already used with a different order',
+                );
+              }
+              return orderResponse(existing);
+            }
+            const { customer, products, coupon, pricing } = await this.quote(
+              tx,
+              { ...input, items },
+            );
+            const reservations = new Map<
+              string,
+              { stockedQuantity: number; backorderedQuantity: number }
+            >();
+            for (const item of items) {
+              const product = products.find(
+                (product) => product.id === item.productId,
+              )!;
+              const stockedQuantity = Math.min(product.inStock, item.quantity);
+              if (stockedQuantity > 0) {
+                const result = await tx.product.updateMany({
+                  where: { id: product.id, inStock: { gte: stockedQuantity } },
+                  data: { inStock: { decrement: stockedQuantity } },
+                });
+                if (result.count !== 1)
+                  throw new ConflictException(
+                    'Stock changed; please review the order again',
+                  );
+              }
+              reservations.set(item.productId, {
+                stockedQuantity,
+                backorderedQuantity: item.quantity - stockedQuantity,
+              });
+            }
+            const createdAt = new Date();
+            const { items: lines, ...totals } = pricing;
+            const order = await tx.order.create({
+              data: {
+                customerId: customer.id,
+                idempotencyKey: input.idempotencyKey,
+                customerEmail: customer.email,
+                deliveryCountry: customer.deliveryCountry,
+                currency: customer.orderCurrency,
+                couponId: coupon?.id,
+                couponCode: coupon?.code,
+                couponDiscountPercentage: coupon?.discountPercentage,
+                couponCategory: coupon?.category,
+                ...totals,
+                createdAt,
+                expiresAt: new Date(createdAt.getTime() + 600_000),
+                items: {
+                  create: lines.map((line) => ({
+                    ...line,
+                    reservation: { create: reservations.get(line.productId)! },
+                  })),
+                },
+              },
+              include: { items: true },
+            });
+            return orderResponse(order);
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          ['P2034', 'P2002'].includes(error.code)
+        ) {
+          if (attempt < 2) continue;
+          throw new ConflictException(
+            'Order creation conflicted with another request; please retry',
+          );
+        }
+        throw error;
+      }
+    }
+    throw new ConflictException('Order could not be created');
+  }
+
+  async details(id: string) {
+    const order = await this.database.order.findUnique({
+      where: { id },
+      include: { items: true },
+    });
+    if (!order) throw new NotFoundException('Order does not exist');
+    return orderResponse(order);
+  }
+}
