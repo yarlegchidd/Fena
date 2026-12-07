@@ -1,12 +1,17 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Get, NotFoundException, Query } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { CustomerEmailDto } from '../orders/order-query.dto.js';
 
+import { ApiLookupCustomer } from './docs/api-lookup-customer.decorator.js';
+
+@ApiTags('Customers')
 @Controller('customers')
 export class CustomersController {
   constructor(private readonly database: PrismaService) {}
 
   @Get('lookup')
+  @ApiLookupCustomer()
   async lookup(@Query() query: CustomerEmailDto) {
     const customer = await this.database.customer.findUnique({
       where: { email: query.email },
