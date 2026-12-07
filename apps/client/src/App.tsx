@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiRequest } from "./api/request";
 import type { Customer } from "./api/types";
@@ -7,162 +7,165 @@ import { Shop } from "./features/orders/Shop";
 import { OrderHistory } from "./features/orders/OrderHistory";
 import "./App.css";
 
+type Tab = "shop" | "orders";
+
+function lookupCustomer(email: string, signal?: AbortSignal) {
+  return apiRequest<Customer>(
+    `/customers/lookup?email=${encodeURIComponent(email)}`,
+    { signal },
+  );
+}
+
 function App() {
   const client = useQueryClient();
-  const [email, setEmail] = useState("alex.gb@example.test");
+  const [email, setEmail] = useState("");
   const [activeEmail, setActiveEmail] = useState("");
-  const [tab, setTab] = useState<"shop" | "orders">("shop");
+  const [requestedTab, setRequestedTab] = useState<Tab | null>(null);
+  const [tab, setTab] = useState<Tab>("shop");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const customer = useQuery({
     queryKey: ["customer", activeEmail],
-    queryFn: ({ signal }) =>
-      apiRequest<Customer>(
-        `/customers/lookup?email=${encodeURIComponent(activeEmail)}`,
-        { signal },
-      ),
+    queryFn: ({ signal }) => lookupCustomer(activeEmail, signal),
     enabled: activeEmail.length > 0,
     retry: false,
   });
+  const lookup = useMutation({
+    mutationFn: (value: string) => lookupCustomer(value),
+    onSuccess: (result) => {
+      client.setQueryData(["customer", result.email], result);
+      if (result.email !== activeEmail) setSelectedId(null);
+      setActiveEmail(result.email);
+      setTab(requestedTab ?? "shop");
+      setRequestedTab(null);
+    },
+  });
+
+  function requestEmail(destination: Tab) {
+    lookup.reset();
+    setEmail(activeEmail);
+    setRequestedTab(destination);
+  }
 
   return (
     <div className="app-shell">
       <header className="site-header">
-        <a className="brand" href="#main" aria-label="Fena orders">
-          <span className="brand-mark" aria-hidden="true">
-            f
-          </span>
-          fena<span className="brand-caption">Orders</span>
+        <a className="brand" href="#main">
+          Orders
         </a>
-        <span className="demo-label">Demo workspace · No real payments</span>
+        <nav className="workspace-nav" aria-label="Orders workspace">
+          <button
+            aria-current={tab === "shop" ? "page" : undefined}
+            disabled={busy || lookup.isPending}
+            onClick={() => {
+              setRequestedTab(null);
+              setTab("shop");
+              if (activeEmail)
+                void client.invalidateQueries({
+                  queryKey: ["customer", activeEmail],
+                });
+              void client.invalidateQueries({ queryKey: ["products"] });
+            }}
+          >
+            Shop
+          </button>
+          <button
+            aria-current={tab === "orders" ? "page" : undefined}
+            disabled={busy || lookup.isPending}
+            onClick={() => {
+              if (!customer.data) requestEmail("orders");
+              else {
+                setRequestedTab(null);
+                setTab("orders");
+              }
+            }}
+          >
+            Orders
+          </button>
+          <button
+            disabled={busy || lookup.isPending}
+            onClick={() => requestEmail(tab)}
+          >
+            {customer.data ? "Change customer" : "Use my email"}
+          </button>
+        </nav>
       </header>
       <main id="main">
-        <section className="page-heading">
-          <div>
-            <p className="eyebrow">A simpler way to shop</p>
-            <h1>Good things, thoughtfully chosen.</h1>
-            <p className="muted">
-              Browse the collection. Make it yours. Keep every order in view.
-            </p>
-          </div>
-        </section>
-        {!customer.data ? (
+        {customer.data && (
+          <p className="current-customer">
+            <strong>{customer.data.name}</strong> · {customer.data.email}
+          </p>
+        )}
+        {requestedTab && (
           <section
             className="panel customer-entry"
             aria-labelledby="customer-title"
           >
-            <p className="eyebrow">Welcome back</p>
-            <h2 id="customer-title">Choose your customer</h2>
+            <h2 id="customer-title">Enter your email</h2>
             <p className="muted">
-              Enter an existing customer email to use their delivery country,
-              currency, and coupons.
+              Use an email associated with an existing customer.
             </p>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                const normalized = email.trim().toLowerCase();
-                if (normalized === activeEmail) void customer.refetch();
-                else setActiveEmail(normalized);
+                lookup.mutate(email.trim().toLowerCase());
               }}
             >
               <label htmlFor="customer-email">Customer email</label>
               <div className="email-row">
                 <input
+                  autoFocus
                   id="customer-email"
                   type="email"
+                  autoComplete="email"
                   required
                   maxLength={254}
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  disabled={customer.isFetching}
+                  disabled={lookup.isPending}
                 />
-                <button className="primary" disabled={customer.isFetching}>
-                  {customer.isFetching ? "Loading customer…" : "Continue"}
+                <button className="primary" disabled={lookup.isPending}>
+                  {lookup.isPending ? "Loading customer…" : "Continue"}
+                </button>
+                <button
+                  type="button"
+                  disabled={lookup.isPending}
+                  onClick={() => setRequestedTab(null)}
+                >
+                  Cancel
                 </button>
               </div>
             </form>
-            <p className="muted small">
-              Demo customers: alex.gb@example.test (GBP) or
-              casey.ie@example.test (EUR).
-            </p>
-            <ErrorNotice error={customer.error} />
+            <ErrorNotice error={lookup.error} />
           </section>
-        ) : (
-          <>
-            <section className="customer-bar" aria-label="Current customer">
-              <div>
-                <strong>{customer.data.name}</strong>
-                <span>
-                  {customer.data.email} ·{" "}
-                  {customer.data.deliveryCountry === "GB"
-                    ? "United Kingdom"
-                    : "Ireland"}{" "}
-                  · {customer.data.currency}
-                </span>
-              </div>
-              <button
-                className="text-button"
-                disabled={busy}
-                onClick={() => {
-                  setActiveEmail("");
-                  setSelectedId(null);
-                  setTab("shop");
-                }}
-              >
-                Change customer
-              </button>
-            </section>
-            <ErrorNotice error={customer.error} />
-            <nav className="workspace-nav" aria-label="Orders workspace">
-              <button
-                aria-current={tab === "shop" ? "page" : undefined}
-                disabled={busy}
-                onClick={() => {
-                  setTab("shop");
-                  void client.invalidateQueries({
-                    queryKey: ["customer", activeEmail],
-                  });
-                  void client.invalidateQueries({ queryKey: ["products"] });
-                }}
-              >
-                Shop
-              </button>
-              <button
-                aria-current={tab === "orders" ? "page" : undefined}
-                disabled={busy}
-                onClick={() => setTab("orders")}
-              >
-                Orders
-              </button>
-            </nav>
-            <div hidden={tab !== "shop"}>
-              <Shop
-                key={customer.data.email}
-                customer={customer.data}
-                busy={busy}
-                onBusy={setBusy}
-                onCreated={(order) => {
-                  setSelectedId(order.id);
-                  setTab("orders");
-                }}
-              />
-            </div>
-            {tab === "orders" && (
-              <OrderHistory
-                email={customer.data.email}
-                selectedId={selectedId}
-                onSelect={setSelectedId}
-                busy={busy}
-                onBusy={setBusy}
-              />
-            )}
-          </>
+        )}
+        <ErrorNotice error={customer.error} />
+        <div hidden={tab !== "shop"}>
+          <Shop
+            key={activeEmail}
+            customer={customer.data}
+            quantities={quantities}
+            onQuantities={setQuantities}
+            onCheckout={() => requestEmail("shop")}
+            busy={busy || requestedTab !== null}
+            onBusy={setBusy}
+            onCreated={(order) => {
+              setSelectedId(order.id);
+              setTab("orders");
+            }}
+          />
+        </div>
+        {tab === "orders" && customer.data && (
+          <OrderHistory
+            email={customer.data.email}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            busy={busy || requestedTab !== null}
+            onBusy={setBusy}
+          />
         )}
       </main>
-      <footer className="site-footer">
-        <strong>fena</strong>
-        <span>Orders, without the ordinary complications.</span>
-      </footer>
     </div>
   );
 }

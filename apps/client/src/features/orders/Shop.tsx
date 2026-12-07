@@ -13,23 +13,33 @@ import { money } from "./format";
 import { OrderSummary } from "./OrderSummary";
 
 interface Props {
-  customer: Customer;
+  customer?: Customer;
+  quantities: Record<string, number>;
+  onQuantities: (quantities: Record<string, number>) => void;
+  onCheckout: () => void;
   busy: boolean;
   onBusy: (busy: boolean) => void;
   onCreated: (order: Order) => void;
 }
 
-export function Shop({ customer, busy, onBusy, onCreated }: Props) {
+export function Shop({
+  customer,
+  quantities,
+  onQuantities,
+  onCheckout,
+  busy,
+  onBusy,
+  onCreated,
+}: Props) {
   const client = useQueryClient();
   const products = useQuery({
     queryKey: ["products"],
     queryFn: ({ signal }) => apiRequest<Product[]>("/products", { signal }),
   });
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [couponCode, setCouponCode] = useState("");
   const operation = useRef<{ fingerprint: string; key: string } | null>(null);
   const draft: OrderDraft = {
-    email: customer.email,
+    email: customer?.email ?? "",
     items: Object.entries(quantities)
       .filter(([, quantity]) => quantity > 0)
       .sort(([a], [b]) => a.localeCompare(b))
@@ -50,9 +60,21 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
       ? preview.data
       : null;
   const locked = busy || preview.isPending;
+  const unavailableItems = new Set(
+    products.data
+      ?.filter(({ priceList }) =>
+        customer?.currency === "GBP"
+          ? priceList.gbpMinor === null
+          : priceList.eurMinor === null,
+      )
+      .map(({ id }) => id),
+  );
+  const hasUnavailableItems = draft.items.some(({ productId }) =>
+    unavailableItems.has(productId),
+  );
 
   async function placeOrder() {
-    if (!reviewed) return;
+    if (!customer || !reviewed) return;
     if (operation.current?.fingerprint !== fingerprint)
       operation.current = { fingerprint, key: crypto.randomUUID() };
     onBusy(true);
@@ -61,7 +83,7 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
         ...draft,
         idempotencyKey: operation.current.key,
       });
-      setQuantities({});
+      onQuantities({});
       setCouponCode("");
       preview.reset();
       operation.current = null;
@@ -81,10 +103,7 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
     <div className="shop-layout">
       <section aria-labelledby="products-title">
         <div className="section-heading">
-          <div>
-            <p className="eyebrow">The collection</p>
-            <h2 id="products-title">Find your next favourite</h2>
-          </div>
+          <h1 id="products-title">Products</h1>
           <button
             className="text-button"
             onClick={() => void products.refetch()}
@@ -105,13 +124,18 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
         )}
         <div className="product-grid">
           {products.data?.map((product) => {
-            const price =
-              customer.currency === "GBP"
-                ? product.priceList.gbpMinor
-                : product.priceList.eurMinor;
+            const prices = (["GBP", "EUR"] as const)
+              .filter((currency) => !customer || currency === customer.currency)
+              .flatMap((currency) => {
+                const price =
+                  currency === "GBP"
+                    ? product.priceList.gbpMinor
+                    : product.priceList.eurMinor;
+                return price === null ? [] : [money(price, currency)];
+              });
             const quantity = quantities[product.id] ?? 0;
             const available =
-              price !== null &&
+              prices.length > 0 &&
               (product.inStock > 0 || product.allowSellingWhenOutOfStock);
             const max = product.allowSellingWhenOutOfStock
               ? 2147483647
@@ -136,10 +160,12 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
                   {product.shortDescription}
                 </p>
                 <p className="product-price">
-                  {price === null
-                    ? `Unavailable in ${customer.currency}`
-                    : money(price, customer.currency)}
-                  {price !== null && <span> excluding VAT</span>}
+                  {prices.length > 0
+                    ? prices.join(" / ")
+                    : customer
+                      ? `Unavailable in ${customer.currency}`
+                      : "Price unavailable"}
+                  {prices.length > 0 && <span> before VAT</span>}
                 </p>
                 <p className="stock-label">
                   {product.inStock > 0
@@ -154,7 +180,7 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
                       aria-label={`Decrease quantity of ${product.name}`}
                       disabled={locked}
                       onClick={() => {
-                        setQuantities({
+                        onQuantities({
                           ...quantities,
                           [product.id]: quantity - 1,
                         });
@@ -179,7 +205,7 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
                       disabled={locked}
                       onChange={(event) => {
                         const value = event.currentTarget.valueAsNumber;
-                        setQuantities({
+                        onQuantities({
                           ...quantities,
                           [product.id]: Number.isFinite(value)
                             ? Math.min(
@@ -195,7 +221,7 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
                       aria-label={`Increase quantity of ${product.name}`}
                       disabled={locked || !available || quantity >= max}
                       onClick={() => {
-                        setQuantities({
+                        onQuantities({
                           ...quantities,
                           [product.id]: quantity + 1,
                         });
@@ -210,7 +236,7 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
                     className="secondary"
                     disabled={locked || !available}
                     onClick={() => {
-                      setQuantities({ ...quantities, [product.id]: 1 });
+                      onQuantities({ ...quantities, [product.id]: 1 });
                       create.reset();
                     }}
                   >
@@ -223,13 +249,17 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
         </div>
       </section>
       <aside className="panel checkout" aria-labelledby="checkout-title">
-        <p className="eyebrow">Your selection</p>
-        <h2 id="checkout-title">Order review</h2>
-        <p className="muted">
-          Delivery to{" "}
-          {customer.deliveryCountry === "GB" ? "the United Kingdom" : "Ireland"}{" "}
-          · {customer.currency}
-        </p>
+        <h2 id="checkout-title">Cart</h2>
+        {customer && (
+          <p className="muted">
+            Delivery to{" "}
+            {customer.deliveryCountry === "GB"
+              ? "the United Kingdom"
+              : "Ireland"}
+            {" · "}
+            {customer.currency}
+          </p>
+        )}
         {draft.items.length === 0 ? (
           <p className="empty-state">Choose a product to start your order.</p>
         ) : (
@@ -240,66 +270,85 @@ export function Shop({ customer, busy, onBusy, onCreated }: Props) {
                   {products.data?.find(
                     (product) => product.id === item.productId,
                   )?.name ?? item.productId}
+                  {customer && unavailableItems.has(item.productId) && (
+                    <small className="cart-warning">
+                      Unavailable in {customer.currency}
+                    </small>
+                  )}
                 </span>
                 <strong>× {item.quantity}</strong>
               </li>
             ))}
           </ul>
         )}
-        <label htmlFor="coupon">Discount coupon</label>
-        <select
-          id="coupon"
-          value={couponCode}
-          disabled={locked}
-          onChange={(event) => {
-            setCouponCode(event.target.value);
-            create.reset();
-          }}
-        >
-          <option value="">No coupon</option>
-          {customer.coupons.map((coupon) => (
-            <option
-              key={coupon.code}
-              value={coupon.code}
-              disabled={!coupon.available}
-            >
-              {coupon.code} · {coupon.discountPercentage}%
-              {coupon.category ? ` ${coupon.category}` : " all products"}
-              {!coupon.available ? " · unavailable" : ""}
-            </option>
-          ))}
-        </select>
-        <button
-          className="secondary full-width"
-          disabled={locked || draft.items.length === 0}
-          onClick={() => preview.mutate(draft)}
-        >
-          {preview.isPending ? "Calculating…" : "Review totals"}
-        </button>
-        <ErrorNotice
-          error={
-            JSON.stringify(preview.variables) === fingerprint
-              ? preview.error
-              : null
-          }
-        />
-        {reviewed && (
+        {customer ? (
           <>
-            <OrderSummary order={reviewed} />
-            <p className="muted small">
-              Prices and availability are checked again when you place your
-              order. You can review the final total before paying.
-            </p>
-            <button
-              className="primary full-width"
-              disabled={busy}
-              onClick={() => void placeOrder()}
+            <label htmlFor="coupon">Discount coupon</label>
+            <select
+              id="coupon"
+              value={couponCode}
+              disabled={locked}
+              onChange={(event) => {
+                setCouponCode(event.target.value);
+                create.reset();
+              }}
             >
-              {create.isPending ? "Creating order…" : "Create order"}
+              <option value="">No coupon</option>
+              {customer.coupons.map((coupon) => (
+                <option
+                  key={coupon.code}
+                  value={coupon.code}
+                  disabled={!coupon.available}
+                >
+                  {coupon.code} · {coupon.discountPercentage}%
+                  {coupon.category ? ` ${coupon.category}` : " all products"}
+                  {!coupon.available ? " · unavailable" : ""}
+                </option>
+              ))}
+            </select>
+            <button
+              className="secondary full-width"
+              disabled={
+                locked || draft.items.length === 0 || hasUnavailableItems
+              }
+              onClick={() => preview.mutate(draft)}
+            >
+              {preview.isPending ? "Calculating…" : "Review totals"}
             </button>
+            <ErrorNotice
+              error={
+                JSON.stringify(preview.variables) === fingerprint
+                  ? preview.error
+                  : null
+              }
+            />
+            {reviewed && (
+              <>
+                <OrderSummary order={reviewed} />
+                <p className="muted small">
+                  Prices and availability are checked again when you place your
+                  order. You can review the final total before paying.
+                </p>
+                <button
+                  className="primary full-width"
+                  disabled={busy}
+                  onClick={() => void placeOrder()}
+                >
+                  {create.isPending ? "Creating order…" : "Create order"}
+                </button>
+              </>
+            )}
+            <ErrorNotice error={create.error} />
           </>
+        ) : (
+          <button
+            className="primary full-width"
+            disabled={locked || !draft.items.length}
+            onClick={onCheckout}
+          >
+            Checkout
+          </button>
         )}
-        <ErrorNotice error={create.error} />
       </aside>
     </div>
   );

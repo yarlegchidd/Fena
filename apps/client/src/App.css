@@ -20,38 +20,6 @@
   text-decoration: none;
   letter-spacing: -0.05em;
 }
-.brand-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 36px;
-  background: #275944;
-  color: white;
-  border-radius: 10px 10px 10px 1px;
-  font-family: Georgia, serif;
-  font-style: italic;
-  font-size: 1.7rem;
-}
-.brand-caption {
-  margin-left: 12px;
-  border-left: 1px solid #cbd5ca;
-  padding-left: 20px;
-  font-size: 0.85rem;
-  color: #65736a;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.demo-label {
-  color: #66736a;
-  font-size: 0.75rem;
-}
-.page-heading {
-  padding: 44px 0 30px;
-}
-.page-heading h1 {
-  max-width: 750px;
-  margin: 9px 0 15px;
-}
 .eyebrow {
   text-transform: uppercase;
   letter-spacing: 0.14em;
@@ -93,7 +61,7 @@
 }
 .customer-entry {
   max-width: 660px;
-  margin: 8px 0 70px;
+  margin-bottom: 24px;
 }
 .customer-entry > p {
   margin-top: 12px;
@@ -110,33 +78,21 @@
 .email-row button {
   flex-shrink: 0;
 }
-.customer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 17px 20px;
-  border: 1px solid #dce4d7;
-  border-radius: 10px;
-  background: #eff3e9;
+#main {
+  padding: 24px 0 40px;
 }
-.customer-bar strong,
-.customer-bar span {
+.current-customer {
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.cart-warning {
   display: block;
-}
-.customer-bar strong {
-  font-size: 0.9rem;
-}
-.customer-bar span {
-  color: #65736a;
-  font-size: 0.76rem;
-  margin-top: 3px;
+  color: #8a3829;
 }
 .workspace-nav {
   display: flex;
-  gap: 24px;
-  margin: 24px 0;
-  border-bottom: 1px solid #dfe5dc;
+  flex-wrap: wrap;
+  gap: 16px;
 }
 .workspace-nav button {
   border-radius: 0;
@@ -462,20 +418,6 @@ dd {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.site-footer {
-  margin-top: 55px;
-  border-top: 1px solid #dfe5dc;
-  padding: 22px 0;
-  display: flex;
-  justify-content: space-between;
-  gap: 15px;
-  color: #6d7b6f;
-  font-size: 0.75rem;
-}
-.site-footer strong {
-  font-size: 1rem;
-  color: #315940;
-}
 @media (max-width: 1000px) {
   .app-shell {
     padding: 0 24px;
@@ -499,21 +441,10 @@ dd {
     padding: 0 18px;
   }
   .site-header {
-    padding: 18px 0;
-  }
-  .brand-caption {
-    display: none;
-  }
-  .demo-label {
-    max-width: 155px;
-    text-align: right;
-    font-size: 0.65rem;
-  }
-  .page-heading {
-    padding: 30px 0 23px;
-  }
-  .page-heading > div > .muted {
-    font-size: 0.88rem;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 0 4px;
   }
   .shop-layout,
   .history-layout {
@@ -525,12 +456,6 @@ dd {
   .history-layout {
     gap: 20px;
   }
-  .customer-bar {
-    padding: 14px;
-  }
-  .customer-bar span {
-    font-size: 0.69rem;
-  }
   .section-heading {
     align-items: start;
   }
@@ -541,9 +466,6 @@ dd {
     font-size: 0.8rem;
   }
   .email-row {
-    flex-direction: column;
-  }
-  .site-footer {
     flex-direction: column;
   }
 }

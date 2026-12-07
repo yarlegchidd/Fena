@@ -87,7 +87,6 @@ function mount(element = <App />) {
 function mockApi(
   options: {
     failCreationOnce?: boolean;
-    unavailableCustomer?: boolean;
     unavailableProducts?: boolean;
   } = {},
 ) {
@@ -97,10 +96,11 @@ function mockApi(
   const creationKeys: string[] = [];
   const paymentKeys: string[] = [];
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    const path = new URL(url, "http://localhost").pathname;
+    const requestUrl = new URL(url, "http://localhost");
+    const path = requestUrl.pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     if (path === "/api/customers/lookup")
-      return options.unavailableCustomer
+      return requestUrl.searchParams.get("email") !== customer.email
         ? Response.json(
             { message: "Customer email does not exist" },
             { status: 404 },
@@ -178,16 +178,23 @@ function mockApi(
   return { fetch, creationKeys, paymentKeys };
 }
 
-async function chooseCustomer(user: ReturnType<typeof userEvent.setup>) {
+async function submitEmail(
+  user: ReturnType<typeof userEvent.setup>,
+  email: string,
+) {
+  const input = screen.getByLabelText("Customer email");
+  await user.clear(input);
+  await user.type(input, email);
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  await screen.findByRole("heading", { name: "Find your next favourite" });
-  await screen.findByRole("button", { name: "Add Desk" });
 }
 
 async function review(user: ReturnType<typeof userEvent.setup>) {
-  await chooseCustomer(user);
-  await user.click(screen.getByRole("button", { name: "Add Desk" }));
-  await user.click(screen.getByRole("button", { name: "Review totals" }));
+  await user.click(await screen.findByRole("button", { name: "Add Desk" }));
+  await user.click(screen.getByRole("button", { name: "Checkout" }));
+  await submitEmail(user, customer.email);
+  await user.click(
+    await screen.findByRole("button", { name: "Review totals" }),
+  );
   await screen.findByRole("button", { name: "Create order" });
 }
 
@@ -260,24 +267,30 @@ describe("Orders workspace", () => {
   });
 
   it("shows unknown-customer errors and allows correction", async () => {
-    mockApi({ unavailableCustomer: true });
-    const user = userEvent.setup();
-    mount();
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Customer email does not exist",
-    );
-    expect(
-      screen.queryByRole("heading", { name: "Find your next favourite" }),
-    ).toBeNull();
-  });
-
-  it("shows an empty history for an existing customer", async () => {
     mockApi();
     const user = userEvent.setup();
     mount();
-    await chooseCustomer(user);
+    await user.click(await screen.findByRole("button", { name: "Add Desk" }));
+    expect(screen.getByText(/£10.00.*€15.00/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Checkout" }));
+    await submitEmail(user, "unknown@example.test");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Customer email does not exist",
+    );
+    await submitEmail(user, customer.email);
+    await screen.findByRole("button", { name: "Review totals" });
+    expect(
+      screen.getByRole("spinbutton", { name: "Quantity of Desk" }),
+    ).toHaveProperty("value", "1");
+    expect(screen.queryByText(/€15.00/)).toBeNull();
+  });
+
+  it("opens order history after a guest selects a customer", async () => {
+    mockApi();
+    const user = userEvent.setup();
+    mount();
     await user.click(screen.getByRole("button", { name: "Orders" }));
+    await submitEmail(user, customer.email);
     await screen.findByText(
       "No orders yet. Choose a product in the shop to get started.",
     );
