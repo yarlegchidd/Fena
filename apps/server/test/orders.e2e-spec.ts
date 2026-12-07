@@ -122,6 +122,38 @@ describe('Orders API', () => {
     ).toBe(10);
   });
 
+  it('requires a fresh quote before reserving stock when pricing changes', async () => {
+    const order = payload();
+    const draft = { email: order.email, items: order.items };
+    const preview = () =>
+      request(app.getHttpServer())
+        .post('/api/orders/preview')
+        .send(draft)
+        .expect(200);
+    const first = await preview();
+    await database.product.update({
+      where: { id: productId },
+      data: { gbpMinor: 2000 },
+    });
+
+    await post({ ...order, quoteVersion: first.body.quoteVersion }).expect(409);
+    expect(await database.order.count({ where: { customerId } })).toBe(0);
+    expect(
+      (await database.product.findUniqueOrThrow({ where: { id: productId } }))
+        .inStock,
+    ).toBe(10);
+
+    const updated = await preview();
+    const body = { ...order, quoteVersion: updated.body.quoteVersion };
+    const created = await post(body).expect(201);
+    expect(created.body.totalMinor).toBe(4800);
+    await database.product.update({
+      where: { id: productId },
+      data: { gbpMinor: 3000 },
+    });
+    expect((await post(body).expect(201)).body).toEqual(created.body);
+  });
+
   it('creates one merged line, reserves inventory, and persists pricing snapshots', async () => {
     const response = await post({
       ...payload(),

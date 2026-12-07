@@ -34,6 +34,11 @@ export class CustomersController {
         discountPercentage: coupon.discountPercentage.toNumber(),
         category: coupon.category,
         available: !coupon.expired && coupon.orders.length === 0,
+        unavailableReason: coupon.expired
+          ? 'EXPIRED'
+          : coupon.orders.length > 0
+            ? 'RESERVED_OR_USED'
+            : null,
       })),
     };
   }

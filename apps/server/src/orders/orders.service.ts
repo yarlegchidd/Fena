@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
 import { isTransactionConflict } from '../database/transaction-conflict.js';
 import {
   BadRequestException,
@@ -61,14 +62,32 @@ export class OrdersService {
           }
         : undefined,
     );
-    return { customer, products, coupon, pricing };
+    const quoteVersion = createHash('sha256')
+      .update(
+        JSON.stringify([
+          customer.deliveryCountry,
+          customer.orderCurrency,
+          coupon && [
+            coupon.code,
+            coupon.discountPercentage.toNumber(),
+            coupon.category,
+          ],
+          pricing.items,
+        ]),
+      )
+      .digest('hex');
+    return { customer, products, coupon, pricing, quoteVersion };
   }
 
   async preview(input: PreviewOrderDto) {
     return this.database.$transaction(
       async (tx) => {
-        const { customer, coupon, pricing } = await this.quote(tx, input);
+        const { customer, coupon, pricing, quoteVersion } = await this.quote(
+          tx,
+          input,
+        );
         return {
+          quoteVersion,
           customerEmail: customer.email,
           deliveryCountry: customer.deliveryCountry,
           currency: customer.orderCurrency,
@@ -111,10 +130,16 @@ export class OrdersService {
               }
               return orderResponse(existing, await databaseTime(tx));
             }
-            const { customer, products, coupon, pricing } = await this.quote(
-              tx,
-              { ...input, items },
-            );
+            const { customer, products, coupon, pricing, quoteVersion } =
+              await this.quote(tx, { ...input, items });
+            if (
+              input.quoteVersion !== undefined &&
+              input.quoteVersion !== quoteVersion
+            ) {
+              throw new ConflictException(
+                'Order details changed. Review the updated totals before placing your order.',
+              );
+            }
             const reservations = new Map<
               string,
               { stockedQuantity: number; backorderedQuantity: number }

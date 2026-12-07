@@ -8,6 +8,7 @@ import {
   IsNotEmpty,
   IsObject,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -54,6 +55,11 @@ export class PreviewOrderDto {
 }
 
 export class CreateOrderDto extends PreviewOrderDto {
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  quoteVersion?: string;
+
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )

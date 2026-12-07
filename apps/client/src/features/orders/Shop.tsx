@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { apiRequest } from "../../api/request";
+import { ApiError, apiRequest } from "../../api/request";
 import type {
   Customer,
   Order,
   OrderDraft,
-  Preview,
+  OrderPreview,
   Product,
 } from "../../api/types";
 import { ErrorNotice } from "../../components/ErrorNotice";
@@ -37,41 +37,123 @@ export function Shop({
     queryFn: ({ signal }) => apiRequest<Product[]>("/products", { signal }),
   });
   const [couponCode, setCouponCode] = useState("");
+  const [couponNotice, setCouponNotice] = useState("");
   const operation = useRef<{ fingerprint: string; key: string } | null>(null);
+  const catalog = new Map(
+    products.data?.map((product) => [product.id, product]),
+  );
+  const items = Object.entries(quantities)
+    .filter(([, quantity]) => quantity > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([productId, quantity]) => ({ productId, quantity }));
+
+  function couponUnavailableReason(coupon: Customer["coupons"][number]) {
+    if (!coupon.available) {
+      return coupon.unavailableReason === "EXPIRED"
+        ? "Expired"
+        : "Reserved or already used";
+    }
+    if (
+      coupon.category &&
+      products.data &&
+      !items.some(
+        ({ productId }) => catalog.get(productId)?.category === coupon.category,
+      )
+    ) {
+      return `Add an item from ${coupon.category} to use this coupon`;
+    }
+    return "";
+  }
+
+  const selectedCoupon = customer?.coupons.find(
+    (coupon) => coupon.code === couponCode,
+  );
+  const couponProblem = selectedCoupon
+    ? couponUnavailableReason(selectedCoupon)
+    : "Coupon unavailable";
+  if (couponCode && couponProblem) {
+    setCouponCode("");
+    setCouponNotice(`${couponCode} was removed. ${couponProblem}.`);
+  }
+
   const draft: OrderDraft = {
     email: customer?.email ?? "",
-    items: Object.entries(quantities)
-      .filter(([, quantity]) => quantity > 0)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([productId, quantity]) => ({ productId, quantity })),
-    ...(couponCode ? { couponCode } : {}),
+    items,
+    ...(couponCode && !couponProblem ? { couponCode } : {}),
   };
   const fingerprint = JSON.stringify(draft);
   const preview = useMutation({
     mutationFn: (input: OrderDraft) =>
-      apiRequest<Preview>("/orders/preview", { method: "POST", body: input }),
+      apiRequest<OrderPreview>("/orders/preview", {
+        method: "POST",
+        body: input,
+      }),
   });
   const create = useMutation({
-    mutationFn: (input: OrderDraft & { idempotencyKey: string }) =>
-      apiRequest<Order>("/orders", { method: "POST", body: input }),
+    mutationFn: (
+      input: OrderDraft & { idempotencyKey: string; quoteVersion: string },
+    ) => apiRequest<Order>("/orders", { method: "POST", body: input }),
   });
+  const locked = busy || preview.isPending;
+  const itemProblems = new Map(
+    items.flatMap(({ productId, quantity }) => {
+      if (!products.data) return [];
+      const product = catalog.get(productId);
+      if (!product)
+        return [[productId, "Product no longer available"] as const];
+      if (
+        customer &&
+        (customer.currency === "GBP"
+          ? product.priceList.gbpMinor
+          : product.priceList.eurMinor) === null
+      ) {
+        return [[productId, `Unavailable in ${customer.currency}`] as const];
+      }
+      if (!product.allowSellingWhenOutOfStock && quantity > product.inStock) {
+        return [
+          [
+            productId,
+            product.inStock
+              ? `Only ${product.inStock} in stock`
+              : "Out of stock",
+          ] as const,
+        ];
+      }
+      return [];
+    }),
+  );
   const reviewed =
-    preview.data && JSON.stringify(preview.variables) === fingerprint
+    preview.data &&
+    !itemProblems.size &&
+    JSON.stringify(preview.variables) === fingerprint
       ? preview.data
       : null;
-  const locked = busy || preview.isPending;
-  const unavailableItems = new Set(
-    products.data
-      ?.filter(({ priceList }) =>
-        customer?.currency === "GBP"
-          ? priceList.gbpMinor === null
-          : priceList.eurMinor === null,
-      )
-      .map(({ id }) => id),
-  );
-  const hasUnavailableItems = draft.items.some(({ productId }) =>
-    unavailableItems.has(productId),
-  );
+
+  function updateQuantity(productId: string, quantity: number) {
+    onQuantities({ ...quantities, [productId]: quantity });
+    preview.reset();
+    create.reset();
+  }
+
+  function refreshCheckout(email: string) {
+    void client.invalidateQueries({ queryKey: ["products"] });
+    void client.invalidateQueries({ queryKey: ["customer", email] });
+  }
+
+  function reviewTotals() {
+    create.reset();
+    preview.mutate(draft, {
+      onError: (error) => {
+        if (
+          customer &&
+          error instanceof ApiError &&
+          [400, 409].includes(error.status)
+        ) {
+          refreshCheckout(customer.email);
+        }
+      },
+    });
+  }
 
   async function placeOrder() {
     if (!customer || !reviewed) return;
@@ -82,6 +164,7 @@ export function Shop({
       const order = await create.mutateAsync({
         ...draft,
         idempotencyKey: operation.current.key,
+        quoteVersion: reviewed.quoteVersion,
       });
       onQuantities({});
       setCouponCode("");
@@ -89,11 +172,13 @@ export function Shop({
       operation.current = null;
       client.setQueryData(["order", order.id], order);
       void client.invalidateQueries({ queryKey: ["history", customer.email] });
-      void client.invalidateQueries({ queryKey: ["products"] });
-      void client.invalidateQueries({ queryKey: ["customer", customer.email] });
+      refreshCheckout(customer.email);
       onCreated(order);
-    } catch {
-      return;
+    } catch (error) {
+      if (error instanceof ApiError && [400, 409].includes(error.status)) {
+        preview.reset();
+        refreshCheckout(customer.email);
+      }
     } finally {
       onBusy(false);
     }
@@ -179,13 +264,7 @@ export function Shop({
                     <button
                       aria-label={`Decrease quantity of ${product.name}`}
                       disabled={locked}
-                      onClick={() => {
-                        onQuantities({
-                          ...quantities,
-                          [product.id]: quantity - 1,
-                        });
-                        create.reset();
-                      }}
+                      onClick={() => updateQuantity(product.id, quantity - 1)}
                     >
                       −
                     </button>
@@ -205,28 +284,21 @@ export function Shop({
                       disabled={locked}
                       onChange={(event) => {
                         const value = event.currentTarget.valueAsNumber;
-                        onQuantities({
-                          ...quantities,
-                          [product.id]: Number.isFinite(value)
-                            ? Math.min(
-                                2147483647,
-                                Math.max(0, Math.floor(value)),
-                              )
+                        const limit = available
+                          ? Math.max(max, quantity)
+                          : quantity;
+                        updateQuantity(
+                          product.id,
+                          Number.isFinite(value)
+                            ? Math.min(limit, Math.max(0, Math.floor(value)))
                             : 0,
-                        });
-                        create.reset();
+                        );
                       }}
                     />
                     <button
                       aria-label={`Increase quantity of ${product.name}`}
                       disabled={locked || !available || quantity >= max}
-                      onClick={() => {
-                        onQuantities({
-                          ...quantities,
-                          [product.id]: quantity + 1,
-                        });
-                        create.reset();
-                      }}
+                      onClick={() => updateQuantity(product.id, quantity + 1)}
                     >
                       +
                     </button>
@@ -235,10 +307,7 @@ export function Shop({
                   <button
                     className="secondary"
                     disabled={locked || !available}
-                    onClick={() => {
-                      onQuantities({ ...quantities, [product.id]: 1 });
-                      create.reset();
-                    }}
+                    onClick={() => updateQuantity(product.id, 1)}
                   >
                     Add {product.name}
                   </button>
@@ -264,21 +333,31 @@ export function Shop({
           <p className="empty-state">Choose a product to start your order.</p>
         ) : (
           <ul className="basket-list">
-            {draft.items.map((item) => (
-              <li key={item.productId}>
-                <span>
-                  {products.data?.find(
-                    (product) => product.id === item.productId,
-                  )?.name ?? item.productId}
-                  {customer && unavailableItems.has(item.productId) && (
-                    <small className="cart-warning">
-                      Unavailable in {customer.currency}
-                    </small>
-                  )}
-                </span>
-                <strong>× {item.quantity}</strong>
-              </li>
-            ))}
+            {items.map(({ productId, quantity }) => {
+              const name = catalog.get(productId)?.name ?? productId;
+              const problem = itemProblems.get(productId);
+              return (
+                <li key={productId}>
+                  <span>
+                    {name}
+                    {problem && (
+                      <small className="cart-warning">{problem}</small>
+                    )}
+                  </span>
+                  <span className="basket-actions">
+                    <strong>× {quantity}</strong>
+                    <button
+                      className="text-button"
+                      aria-label={`Remove ${name} from cart`}
+                      disabled={locked}
+                      onClick={() => updateQuantity(productId, 0)}
+                    >
+                      Remove
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
         {customer ? (
@@ -290,28 +369,36 @@ export function Shop({
               disabled={locked}
               onChange={(event) => {
                 setCouponCode(event.target.value);
+                setCouponNotice("");
+                preview.reset();
                 create.reset();
               }}
             >
               <option value="">No coupon</option>
-              {customer.coupons.map((coupon) => (
-                <option
-                  key={coupon.code}
-                  value={coupon.code}
-                  disabled={!coupon.available}
-                >
-                  {coupon.code} · {coupon.discountPercentage}%
-                  {coupon.category ? ` ${coupon.category}` : " all products"}
-                  {!coupon.available ? " · unavailable" : ""}
-                </option>
-              ))}
+              {customer.coupons.map((coupon) => {
+                const reason = couponUnavailableReason(coupon);
+                return (
+                  <option
+                    key={coupon.code}
+                    value={coupon.code}
+                    disabled={Boolean(reason)}
+                  >
+                    {coupon.code} · {coupon.discountPercentage}%
+                    {coupon.category ? ` ${coupon.category}` : " all products"}
+                    {reason && ` · ${reason}`}
+                  </option>
+                );
+              })}
             </select>
+            {couponNotice && (
+              <p className="muted small" role="status">
+                {couponNotice}
+              </p>
+            )}
             <button
               className="secondary full-width"
-              disabled={
-                locked || draft.items.length === 0 || hasUnavailableItems
-              }
-              onClick={() => preview.mutate(draft)}
+              disabled={locked || items.length === 0 || itemProblems.size > 0}
+              onClick={reviewTotals}
             >
               {preview.isPending ? "Calculating…" : "Review totals"}
             </button>
@@ -326,8 +413,8 @@ export function Shop({
               <>
                 <OrderSummary order={reviewed} />
                 <p className="muted small">
-                  Prices and availability are checked again when you place your
-                  order. You can review the final total before paying.
+                  We check prices and availability again when you create your
+                  order.
                 </p>
                 <button
                   className="primary full-width"

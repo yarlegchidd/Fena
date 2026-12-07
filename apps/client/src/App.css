@@ -207,6 +207,12 @@
 .checkout > button {
   margin-top: 17px;
 }
+.basket-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
 .basket-list {
   margin-top: 20px;
 }

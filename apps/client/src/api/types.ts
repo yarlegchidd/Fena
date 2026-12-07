@@ -10,6 +10,7 @@ export interface Customer {
     discountPercentage: number;
     category: Category;
     available: boolean;
+    unavailableReason?: "EXPIRED" | "RESERVED_OR_USED" | null;
   }>;
 }
 export interface Product {
@@ -64,6 +65,7 @@ export interface Order extends Preview {
   expiredAt: string | null;
   refundedAt: string | null;
 }
+export type OrderPreview = Preview & { quoteVersion: string };
 export interface OrderPage {
   orders: Order[];
   nextCursor: string | null;

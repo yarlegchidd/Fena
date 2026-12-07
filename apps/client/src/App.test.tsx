@@ -13,9 +13,9 @@ const customer: Customer = {
   currency: "GBP",
   coupons: [
     {
-      code: "WELCOME10",
+      code: "FURNITURE10",
       discountPercentage: 10,
-      category: null,
+      category: "furniture",
       available: true,
     },
   ],
@@ -87,12 +87,14 @@ function mount(element = <App />) {
 function mockApi(
   options: {
     failCreationOnce?: boolean;
+    changePriceOnce?: boolean;
     unavailableProducts?: boolean;
   } = {},
 ) {
   let order: Order = structuredClone(initialOrder);
   let created = false;
   let failedCreate = false;
+  let quoteVersion = "initial";
   const creationKeys: string[] = [];
   const paymentKeys: string[] = [];
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -111,9 +113,18 @@ function mockApi(
         ? Response.json({ message: "Service unavailable" }, { status: 503 })
         : Response.json([product]);
     if (path === "/api/orders/preview")
-      return Response.json(priced(body.items[0].quantity));
+      return Response.json({ ...priced(body.items[0].quantity), quoteVersion });
     if (path === "/api/orders" && init?.method === "POST") {
       creationKeys.push(body.idempotencyKey);
+      if (options.changePriceOnce && quoteVersion === "initial") {
+        quoteVersion = "updated";
+        return Response.json(
+          { message: "Order details changed." },
+          { status: 409 },
+        );
+      }
+      if (body.quoteVersion !== quoteVersion)
+        return Response.json({ message: "Stale quote." }, { status: 409 });
       if (options.failCreationOnce && !failedCreate) {
         failedCreate = true;
         throw new TypeError("Network unavailable");
@@ -264,6 +275,49 @@ describe("Orders workspace", () => {
         selector: "dd",
       }),
     ).toBeTruthy();
+  });
+
+  it("clears a category coupon when the last matching item leaves the cart", async () => {
+    mockApi();
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByRole("button", { name: "Use my email" }));
+    await submitEmail(user, customer.email);
+    const coupon = await screen.findByRole("option", { name: /FURNITURE10/ });
+    expect(coupon).toHaveProperty("disabled", true);
+    await user.click(await screen.findByRole("button", { name: "Add Desk" }));
+    await user.selectOptions(
+      screen.getByLabelText("Discount coupon"),
+      "FURNITURE10",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Remove Desk from cart" }),
+    );
+    expect(screen.getByLabelText("Discount coupon")).toHaveProperty(
+      "value",
+      "",
+    );
+    expect(screen.getByRole("status").textContent).toContain(
+      "FURNITURE10 was removed",
+    );
+  });
+
+  it("keeps the cart and requires a new review when the server rejects a stale quote", async () => {
+    mockApi({ changePriceOnce: true });
+    const user = userEvent.setup();
+    mount();
+    await review(user);
+    await user.click(screen.getByRole("button", { name: "Create order" }));
+    await screen.findByText("Order details changed.");
+    expect(screen.queryByRole("button", { name: "Create order" })).toBeNull();
+    expect(
+      screen.getByRole("spinbutton", { name: "Quantity of Desk" }),
+    ).toHaveProperty("value", "1");
+    await user.click(screen.getByRole("button", { name: "Review totals" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Create order" }),
+    );
+    await screen.findByRole("heading", { name: "Order order-12" });
   });
 
   it("shows unknown-customer errors and allows correction", async () => {
