@@ -62,8 +62,12 @@ During retries, the job is `PENDING` or `PROCESSING`; after success, it is `COMP
 
 ### Order expiration without waiting ten minutes
 
-1. Keep `pnpm dev` running, create an order, and leave it unpaid. Use an in-stock product and an eligible coupon to demonstrate their release.
-2. From the repository root, run the following against the local database, replacing `<ORDER_ID>` with that order's ID:
+1. Set `ORDER_EXPIRATION_MINUTES=1` in the root `.env`, then restart `pnpm dev`. The setting applies to new orders; existing orders keep their saved deadlines.
+2. Create a new order and leave it unpaid. Use an in-stock product and an eligible coupon to demonstrate their release.
+3. Wait one minute plus a few seconds for the worker, then refresh the order details. The order becomes `EXPIRED`, payment is unavailable, reserved stock is restored, the coupon is reusable, and the customer's abandoned-order count increases once. Refresh products and reselect the customer if their displayed stock or coupon information is stale.
+4. Set `ORDER_EXPIRATION_MINUTES=10` and restart development when finished to restore the default payment window.
+
+To expire an existing unpaid order immediately instead, keep `pnpm dev` running and run the following against the local database from the repository root, replacing `<ORDER_ID>` with that order's ID:
 
 ```bash
 docker compose exec -T postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' <<'SQL'
@@ -77,6 +81,6 @@ RETURNING "id", "status", "createdAt", "expiresAt";
 SQL
 ```
 
-Both timestamps must change together to preserve the database's ten-minute deadline constraint. The command should update one row; zero rows means the ID is incorrect or the order is no longer pending and unpaid.
+The database requires `expiresAt > createdAt`; it does not enforce a fixed ten-minute window. This demo moves both timestamps into the past while preserving that constraint. The command should update one row; zero rows means the ID is incorrect or the order is no longer pending and unpaid.
 
-3. Allow a few seconds for the worker, then refresh the order details. The order becomes `EXPIRED`, payment is unavailable, reserved stock is restored, the coupon is reusable, and the customer's abandoned-order count increases once. Refresh products and reselect the customer if their displayed stock or coupon information is stale.
+Allow a few seconds for the worker, then refresh the order details to verify expiration and the release of stock and the coupon.
