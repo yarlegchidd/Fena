@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { ApiError, apiRequest } from "../../api/request";
 import type {
   Customer,
+  Currency,
   Order,
   OrderDraft,
   OrderPreview,
@@ -22,6 +23,12 @@ interface Props {
   onCreated: (order: Order) => void;
 }
 
+function unitPrice(product: Product, currency: Currency) {
+  return currency === "GBP"
+    ? product.priceList.gbpMinor
+    : product.priceList.eurMinor;
+}
+
 export function Shop({
   customer,
   quantities,
@@ -32,6 +39,7 @@ export function Shop({
   onCreated,
 }: Props) {
   const client = useQueryClient();
+  const cartTitle = useRef<HTMLHeadingElement>(null);
   const products = useQuery({
     queryKey: ["products"],
     queryFn: ({ signal }) => apiRequest<Product[]>("/products", { signal }),
@@ -128,6 +136,24 @@ export function Shop({
     JSON.stringify(preview.variables) === fingerprint
       ? preview.data
       : null;
+  const currencies: Currency[] = customer
+    ? [customer.currency]
+    : ["GBP", "EUR"];
+  const estimates =
+    items.length === 0
+      ? []
+      : currencies.flatMap((currency) => {
+          let subtotal = 0;
+          for (const { productId, quantity } of items) {
+            const product = catalog.get(productId);
+            const price = product && unitPrice(product, currency);
+            if (price == null) return [];
+            subtotal += price * quantity;
+            if (!Number.isSafeInteger(subtotal)) return [];
+          }
+          return [money(subtotal, currency)];
+        });
+  const itemCount = items.reduce((count, item) => count + item.quantity, 0);
 
   function updateQuantity(productId: string, quantity: number) {
     onQuantities({ ...quantities, [productId]: quantity });
@@ -186,6 +212,31 @@ export function Shop({
 
   return (
     <div className="shop-layout">
+      {itemCount > 0 && (
+        <div className="mobile-cart-bar">
+          <div>
+            <strong>
+              {itemCount} {itemCount === 1 ? "item" : "items"} in cart
+            </strong>
+            {reviewed ? (
+              <span>Total {money(reviewed.totalMinor, reviewed.currency)}</span>
+            ) : (
+              estimates.length > 0 && (
+                <span>{estimates.join(" / ")} before VAT</span>
+              )
+            )}
+          </div>
+          <button
+            className="primary"
+            onClick={() => {
+              cartTitle.current?.focus({ preventScroll: true });
+              cartTitle.current?.scrollIntoView({ block: "start" });
+            }}
+          >
+            View cart
+          </button>
+        </div>
+      )}
       <section aria-labelledby="products-title">
         <div className="section-heading">
           <h1 id="products-title">Products</h1>
@@ -209,15 +260,10 @@ export function Shop({
         )}
         <div className="product-grid">
           {products.data?.map((product) => {
-            const prices = (["GBP", "EUR"] as const)
-              .filter((currency) => !customer || currency === customer.currency)
-              .flatMap((currency) => {
-                const price =
-                  currency === "GBP"
-                    ? product.priceList.gbpMinor
-                    : product.priceList.eurMinor;
-                return price === null ? [] : [money(price, currency)];
-              });
+            const prices = currencies.flatMap((currency) => {
+              const price = unitPrice(product, currency);
+              return price === null ? [] : [money(price, currency)];
+            });
             const quantity = quantities[product.id] ?? 0;
             const available =
               prices.length > 0 &&
@@ -318,7 +364,9 @@ export function Shop({
         </div>
       </section>
       <aside className="panel checkout" aria-labelledby="checkout-title">
-        <h2 id="checkout-title">Cart</h2>
+        <h2 id="checkout-title" ref={cartTitle} tabIndex={-1}>
+          Cart
+        </h2>
         {customer && (
           <p className="muted">
             Delivery to{" "}

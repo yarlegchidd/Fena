@@ -15,3 +15,9 @@ export const orderStatus: Record<Order["status"], string> = {
   EXPIRED: "Expired",
   REFUNDED: "Refunded",
 };
+export const paymentStatus: Record<Order["paymentStatus"], string> = {
+  UNPAID: "Unpaid",
+  PAID: "Paid",
+  EXPIRED: "Expired",
+  REFUNDED: "Refunded",
+};

@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { apiRequest } from "../../api/request";
 import type { Confirmation, Order } from "../../api/types";
 import { ErrorNotice } from "../../components/ErrorNotice";
-import { dateTime, orderStatus } from "./format";
+import { dateTime, orderStatus, paymentStatus } from "./format";
 import { OrderSummary } from "./OrderSummary";
 
 type Action = "success" | "failure" | "refund";
@@ -136,7 +136,7 @@ export function OrderDetail({
       <dl className="order-meta">
         <div>
           <dt>Payment status</dt>
-          <dd>{current.paymentStatus.toLowerCase()}</dd>
+          <dd>{paymentStatus[current.paymentStatus]}</dd>
         </div>
         {!hasPaid && (
           <div>

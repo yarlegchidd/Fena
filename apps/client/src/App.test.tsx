@@ -321,7 +321,9 @@ describe("Orders workspace", () => {
     const user = userEvent.setup();
     mount();
     await user.click(await screen.findByRole("button", { name: "Add Desk" }));
-    expect(screen.getByText(/£10.00.*€15.00/)).toBeTruthy();
+    expect(
+      within(screen.getByRole("article")).getByText(/£10.00.*€15.00/),
+    ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Checkout" }));
     await submitEmail(user, "unknown@example.test");
     expect((await screen.findByRole("alert")).textContent).toContain(
