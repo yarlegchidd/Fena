@@ -1,3 +1,4 @@
+import { ThrottlerGuard } from '@nestjs/throttler';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -29,7 +30,10 @@ describe('durable background processing', () => {
     const module = await Test.createTestingModule({
       imports: [AppModule, DatabaseModule],
       providers: [ExpirationService, NotificationProcessor, EmailSimulator],
-    }).compile();
+    })
+      .overrideGuard(ThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
     app = module.createNestApplication();
     configureApp(app);
     await app.init();

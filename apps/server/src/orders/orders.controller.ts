@@ -1,3 +1,4 @@
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
@@ -7,6 +8,7 @@ import {
   Param,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { CreateOrderDto, PreviewOrderDto } from './order.dto.js';
 import { OrdersService } from './orders.service.js';
@@ -26,6 +28,7 @@ export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
 
   @Get()
+  @UseGuards(ThrottlerGuard)
   @ApiOrderHistory()
   history(@Query() query: OrderHistoryDto) {
     return this.orders.history(query);
@@ -38,6 +41,7 @@ export class OrdersController {
   }
 
   @Post('preview')
+  @UseGuards(ThrottlerGuard)
   @ApiOrderPreview()
   @HttpCode(200)
   preview(@Body() input: PreviewOrderDto) {
@@ -45,6 +49,7 @@ export class OrdersController {
   }
 
   @Post()
+  @UseGuards(ThrottlerGuard)
   @ApiCreateOrder()
   create(@Body() input: CreateOrderDto) {
     return this.orders.create(input);

@@ -44,8 +44,7 @@ export function Shop({
     queryKey: ["products"],
     queryFn: ({ signal }) => apiRequest<Product[]>("/products", { signal }),
   });
-  const [couponCode, setCouponCode] = useState("");
-  const [couponNotice, setCouponNotice] = useState("");
+  const [selectedCouponCode, setCouponCode] = useState("");
   const operation = useRef<{ fingerprint: string; key: string } | null>(null);
   const catalog = new Map(
     products.data?.map((product) => [product.id, product]),
@@ -74,15 +73,16 @@ export function Shop({
   }
 
   const selectedCoupon = customer?.coupons.find(
-    (coupon) => coupon.code === couponCode,
+    (coupon) => coupon.code === selectedCouponCode,
   );
   const couponProblem = selectedCoupon
     ? couponUnavailableReason(selectedCoupon)
     : "Coupon unavailable";
-  if (couponCode && couponProblem) {
-    setCouponCode("");
-    setCouponNotice(`${couponCode} was removed. ${couponProblem}.`);
-  }
+  const couponCode = couponProblem ? "" : selectedCouponCode;
+  const couponNotice =
+    selectedCouponCode && couponProblem
+      ? `${selectedCouponCode} was removed. ${couponProblem}.`
+      : "";
 
   const draft: OrderDraft = {
     email: customer?.email ?? "",
@@ -417,7 +417,6 @@ export function Shop({
               disabled={locked}
               onChange={(event) => {
                 setCouponCode(event.target.value);
-                setCouponNotice("");
                 preview.reset();
                 create.reset();
               }}

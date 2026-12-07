@@ -6,7 +6,7 @@ import { AppModule } from './../src/app.module.js';
 import { PrismaService } from './../src/database/prisma.service.js';
 import { configureApp } from '../src/http/configure-app.js';
 
-describe('AppController (e2e)', () => {
+describe('Application health (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
@@ -17,13 +17,6 @@ describe('AppController (e2e)', () => {
     app = moduleFixture.createNestApplication();
     configureApp(app);
     await app.init();
-  });
-
-  it('/api (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/api')
-      .expect(200)
-      .expect('Hello World!');
   });
 
   it('serves liveness without querying the database', async () => {

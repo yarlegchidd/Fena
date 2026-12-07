@@ -1,5 +1,8 @@
+import { ThrottlerGuard } from '@nestjs/throttler';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
+import type { Environment } from '../src/config/environment.js';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
@@ -17,7 +20,10 @@ describe('Orders API', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideGuard(ThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
     app = module.createNestApplication();
     configureApp(app);
     await app.init();
@@ -85,6 +91,21 @@ describe('Orders API', () => {
   });
   const post = (body: object) =>
     request(app.getHttpServer()).post('/api/orders').send(body);
+
+  it('uses the configured payment window for new orders', async () => {
+    const config = app.get(ConfigService<Environment, true>);
+    const previous = config.get('ORDER_EXPIRATION_MINUTES', { infer: true });
+    config.set('ORDER_EXPIRATION_MINUTES', 25);
+    try {
+      const response = await post(payload()).expect(201);
+      expect(
+        new Date(response.body.expiresAt).getTime() -
+          new Date(response.body.createdAt).getTime(),
+      ).toBe(25 * 60_000);
+    } finally {
+      config.set('ORDER_EXPIRATION_MINUTES', previous);
+    }
+  });
 
   it('lists products using the assessment price-list structure', async () => {
     const response = await request(app.getHttpServer())

@@ -18,6 +18,8 @@
 
 ## Known limitations
 
+- Customer lookup, order history, order preview, and order creation share an IP-based rate limit: `EMAIL_RATE_LIMIT_MAX_REQUESTS` requests per `EMAIL_RATE_LIMIT_WINDOW_SECONDS` (defaults: 20 per 60 seconds). Invalid requests count toward the limit. Counters are held in each API process and reset on restart; multiple replicas require shared limiter storage or a gateway-enforced limit. Proxy trust is disabled by default. Configure only known proxy addresses/subnets before deployment behind a proxy, so client IPs are resolved without trusting spoofed forwarding headers.
+
 - Email lookup selects a customer without verifying their identity. Public access to order history and order actions would require authentication and ownership checks.
 - Email delivery currently writes a simulated email inside a database transaction with a job row lock. A real provider call must run outside the transaction; keep transactions short for lease claims and recording the delivery result, and use provider idempotency or reconciliation to handle delivery followed by a crash before acknowledgement.
 - Payments, refunds, and email delivery are simulated. The app does not model physical fulfillment or returns.

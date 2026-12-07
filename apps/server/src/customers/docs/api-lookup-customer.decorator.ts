@@ -36,5 +36,9 @@ export const ApiLookupCustomer = () =>
         }),
       ),
     }),
-    errors: { 400: 'Invalid email', 404: 'Customer does not exist' },
+    errors: {
+      400: 'Invalid email',
+      404: 'Customer does not exist',
+      429: 'Too many customer email requests from this IP',
+    },
   });

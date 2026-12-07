@@ -3,12 +3,42 @@ export interface Environment {
   PORT: number;
   DATABASE_URL: string;
   EMAIL_SIMULATED_FAILURES: number;
+  ORDER_EXPIRATION_MINUTES: number;
+  EMAIL_RATE_LIMIT_MAX_REQUESTS: number;
+  EMAIL_RATE_LIMIT_WINDOW_SECONDS: number;
 }
 
 export function validateEnvironment(
   input: Record<string, unknown>,
 ): Environment {
   const errors: string[] = [];
+  const rateLimit = Number(input.EMAIL_RATE_LIMIT_MAX_REQUESTS ?? '20');
+  const rateWindow = Number(input.EMAIL_RATE_LIMIT_WINDOW_SECONDS ?? '60');
+  for (const [name, value, maximum] of [
+    ['EMAIL_RATE_LIMIT_MAX_REQUESTS', rateLimit, 10000],
+    ['EMAIL_RATE_LIMIT_WINDOW_SECONDS', rateWindow, 3600],
+  ] as const) {
+    if (
+      !/^\d+$/.test(String(input[name] ?? value)) ||
+      !Number.isInteger(value) ||
+      value < 1 ||
+      value > maximum
+    ) {
+      errors.push(`${name} must be an integer between 1 and ${maximum}`);
+    }
+  }
+  const expirationValue = input.ORDER_EXPIRATION_MINUTES ?? '10';
+  const expiration = Number(expirationValue);
+  if (
+    !/^\d+$/.test(String(expirationValue)) ||
+    !Number.isSafeInteger(expiration) ||
+    expiration < 1 ||
+    expiration > 525600
+  ) {
+    errors.push(
+      'ORDER_EXPIRATION_MINUTES must be an integer between 1 and 525600',
+    );
+  }
   const nodeEnv = input.NODE_ENV ?? 'development';
   const portValue = input.PORT ?? '3000';
   const port = Number(portValue);
@@ -63,5 +93,8 @@ export function validateEnvironment(
     PORT: port,
     DATABASE_URL: databaseUrl as string,
     EMAIL_SIMULATED_FAILURES: failures,
+    ORDER_EXPIRATION_MINUTES: expiration,
+    EMAIL_RATE_LIMIT_MAX_REQUESTS: rateLimit,
+    EMAIL_RATE_LIMIT_WINDOW_SECONDS: rateWindow,
   };
 }

@@ -20,6 +20,9 @@ describe('environment configuration', () => {
       PORT: 3000,
       DATABASE_URL: databaseUrl,
       EMAIL_SIMULATED_FAILURES: 0,
+      ORDER_EXPIRATION_MINUTES: 10,
+      EMAIL_RATE_LIMIT_MAX_REQUESTS: 20,
+      EMAIL_RATE_LIMIT_WINDOW_SECONDS: 60,
     });
   });
 
@@ -35,7 +38,31 @@ describe('environment configuration', () => {
       PORT: 8080,
       DATABASE_URL: databaseUrl,
       EMAIL_SIMULATED_FAILURES: 0,
+      ORDER_EXPIRATION_MINUTES: 10,
+      EMAIL_RATE_LIMIT_MAX_REQUESTS: 20,
+      EMAIL_RATE_LIMIT_WINDOW_SECONDS: 60,
     });
+  });
+
+  it.each(['0', '-1', '1.5', '525601', 'invalid', ''])(
+    'rejects invalid order expiration %j',
+    (ORDER_EXPIRATION_MINUTES) => {
+      expect(() =>
+        validateEnvironment({
+          DATABASE_URL: databaseUrl,
+          ORDER_EXPIRATION_MINUTES,
+        }),
+      ).toThrow('ORDER_EXPIRATION_MINUTES');
+    },
+  );
+
+  it('accepts a custom order expiration', () => {
+    expect(
+      validateEnvironment({
+        DATABASE_URL: databaseUrl,
+        ORDER_EXPIRATION_MINUTES: '25',
+      }).ORDER_EXPIRATION_MINUTES,
+    ).toBe(25);
   });
 
   it.each(['', '0', '-1', '65536', '3.5', '3000abc', ' 3000 ', '3e3'])(
@@ -73,5 +100,30 @@ describe('environment configuration', () => {
       /NODE_ENV.*\nPORT.*\nDATABASE_URL/,
     );
     expect(() => validateEnvironment(input)).not.toThrow('private-password');
+  });
+});
+
+describe('email rate limit configuration', () => {
+  it.each(['EMAIL_RATE_LIMIT_MAX_REQUESTS', 'EMAIL_RATE_LIMIT_WINDOW_SECONDS'])(
+    'rejects invalid %s values',
+    (name) => {
+      for (const value of ['0', '-1', '1.5', '', 'invalid', '10001']) {
+        expect(() =>
+          validateEnvironment({ DATABASE_URL: databaseUrl, [name]: value }),
+        ).toThrow(name);
+      }
+    },
+  );
+  it('accepts custom limits', () => {
+    expect(
+      validateEnvironment({
+        DATABASE_URL: databaseUrl,
+        EMAIL_RATE_LIMIT_MAX_REQUESTS: '5',
+        EMAIL_RATE_LIMIT_WINDOW_SECONDS: '120',
+      }),
+    ).toMatchObject({
+      EMAIL_RATE_LIMIT_MAX_REQUESTS: 5,
+      EMAIL_RATE_LIMIT_WINDOW_SECONDS: 120,
+    });
   });
 });

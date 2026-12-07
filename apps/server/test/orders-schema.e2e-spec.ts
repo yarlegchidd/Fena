@@ -157,14 +157,17 @@ describe('Orders database invariants', () => {
     ).rejects.toMatchObject(checkViolation);
   });
 
-  it('enforces the original ten-minute deadline', async () => {
-    await expect(
-      rollback(async (tx) => {
-        const { order } = await fixture(tx);
-        await tx.$executeRaw`UPDATE "Order" SET "expiresAt" = "expiresAt" + INTERVAL '1 minute' WHERE "id" = ${order.id}`;
-      }),
-    ).rejects.toMatchObject(checkViolation);
-  });
+  it.each(['0 seconds', '-1 minute'])(
+    'rejects expiration at or before creation (%s)',
+    async (offset) => {
+      await expect(
+        rollback(async (tx) => {
+          const { order } = await fixture(tx);
+          await tx.$executeRaw`UPDATE "Order" SET "expiresAt" = "createdAt" + ${offset}::interval WHERE "id" = ${order.id}`;
+        }),
+      ).rejects.toMatchObject(checkViolation);
+    },
+  );
 
   it.each(['order total', 'item total', 'quantity', 'reservation'])(
     'rejects invalid %s values',

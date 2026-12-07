@@ -22,7 +22,6 @@ describe('OpenAPI document', () => {
   it('documents every API route with its success status and response', () => {
     const document = createOpenApiDocument(app);
     const expected = [
-      ['/api', 'get', 200],
       ['/api/health/live', 'get', 200],
       ['/api/health/ready', 'get', 200],
       ['/api/products', 'get', 200],

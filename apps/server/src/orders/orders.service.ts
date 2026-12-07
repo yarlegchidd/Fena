@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import type { Environment } from '../config/environment.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import { isTransactionConflict } from '../database/transaction-conflict.js';
@@ -17,7 +19,10 @@ import { OrderHistoryDto } from './order-query.dto.js';
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly database: PrismaService) {}
+  constructor(
+    private readonly database: PrismaService,
+    private readonly config: ConfigService<Environment, true>,
+  ) {}
 
   private async quote(tx: Prisma.TransactionClient, input: PreviewOrderDto) {
     const customer = await tx.customer.findUnique({
@@ -179,7 +184,13 @@ export class OrdersService {
                 couponCategory: coupon?.category,
                 ...totals,
                 createdAt,
-                expiresAt: new Date(createdAt.getTime() + 600_000),
+                expiresAt: new Date(
+                  createdAt.getTime() +
+                    this.config.get('ORDER_EXPIRATION_MINUTES', {
+                      infer: true,
+                    }) *
+                      60_000,
+                ),
                 items: {
                   create: lines.map((line) => ({
                     ...line,

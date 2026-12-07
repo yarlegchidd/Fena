@@ -1,5 +1,12 @@
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { ApiTags } from '@nestjs/swagger';
-import { Controller, Get, NotFoundException, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  NotFoundException,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { CustomerEmailDto } from '../orders/order-query.dto.js';
 
@@ -11,6 +18,7 @@ export class CustomersController {
   constructor(private readonly database: PrismaService) {}
 
   @Get('lookup')
+  @UseGuards(ThrottlerGuard)
   @ApiLookupCustomer()
   async lookup(@Query() query: CustomerEmailDto) {
     const customer = await this.database.customer.findUnique({

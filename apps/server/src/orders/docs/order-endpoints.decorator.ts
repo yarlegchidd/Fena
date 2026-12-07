@@ -29,6 +29,7 @@ export const ApiOrderHistory = () =>
     errors: {
       400: 'Invalid email or history cursor',
       404: 'Customer does not exist',
+      429: 'Too many customer email requests from this IP',
     },
   });
 
@@ -50,7 +51,11 @@ export const ApiOrderPreview = () =>
     successDescription: 'Priced order and its quote version',
     body: previewRequest,
     response: previewResponse,
-    errors: { 400: invalidOrder, 409: reservationConflict },
+    errors: {
+      400: invalidOrder,
+      409: reservationConflict,
+      429: 'Too many customer email requests from this IP',
+    },
   });
 
 export const ApiCreateOrder = () =>
@@ -65,6 +70,7 @@ export const ApiCreateOrder = () =>
     response: orderResponse,
     errors: {
       400: invalidOrder,
+      429: 'Too many customer email requests from this IP',
       409: 'Changed quote, reservation conflict, or idempotency mismatch',
     },
   });
