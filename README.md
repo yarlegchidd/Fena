@@ -32,4 +32,4 @@ Stop development with `Ctrl+C`. On subsequent runs, use `pnpm db:up` and `pnpm d
 
 Integration tests require a migrated PostgreSQL database. Prefer a dedicated test database configured through `DATABASE_URL`; stop development processes using that database before testing.
 
-API tools for local development include [Swagger UI](http://localhost:3000/api/docs), [OpenAPI JSON](http://localhost:3000/api/docs-json), and the [readiness check](http://localhost:3000/api/health/ready). See the [assessment requirements](<docs/Fena — Full-Stack Engineering Assessment.pdf>).
+With `pnpm dev` running, use [Swagger UI](http://localhost:3000/api/docs) to explore and try the API. See also the [OpenAPI JSON](http://localhost:3000/api/docs-json), [API readiness check](http://localhost:3000/api/health/ready), and [assessment requirements](<docs/Fena — Full-Stack Engineering Assessment.pdf>).
