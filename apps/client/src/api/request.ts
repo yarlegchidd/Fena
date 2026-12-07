@@ -22,6 +22,9 @@ export async function apiRequest<T>(
   try {
     const response = await fetch(`/api${path}`, {
       ...init,
+      signal: init.signal
+        ? AbortSignal.any([init.signal, AbortSignal.timeout(15000)])
+        : AbortSignal.timeout(15000),
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });

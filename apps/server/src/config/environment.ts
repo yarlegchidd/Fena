@@ -2,6 +2,7 @@ export interface Environment {
   NODE_ENV: 'development' | 'test' | 'production';
   PORT: number;
   DATABASE_URL: string;
+  EMAIL_SIMULATED_FAILURES: number;
 }
 
 export function validateEnvironment(
@@ -12,6 +13,18 @@ export function validateEnvironment(
   const portValue = input.PORT ?? '3000';
   const port = Number(portValue);
   const databaseUrl = input.DATABASE_URL;
+  const failuresValue = input.EMAIL_SIMULATED_FAILURES ?? '0';
+  const failures = Number(failuresValue);
+  if (
+    !/^\d+$/.test(String(failuresValue)) ||
+    !Number.isInteger(failures) ||
+    failures < 0 ||
+    failures > 100
+  ) {
+    errors.push(
+      'EMAIL_SIMULATED_FAILURES must be an integer between 0 and 100',
+    );
+  }
 
   if (!['development', 'test', 'production'].includes(String(nodeEnv))) {
     errors.push('NODE_ENV must be development, test, or production');
@@ -49,5 +62,6 @@ export function validateEnvironment(
     NODE_ENV: nodeEnv as Environment['NODE_ENV'],
     PORT: port,
     DATABASE_URL: databaseUrl as string,
+    EMAIL_SIMULATED_FAILURES: failures,
   };
 }

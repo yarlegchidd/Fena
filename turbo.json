@@ -9,20 +9,20 @@
       "dependsOn": ["prisma:generate"],
       "persistent": true,
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV"]
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV", "EMAIL_SIMULATED_FAILURES"]
     },
     "server#dev": {
       "with": ["worker:dev"],
       "dependsOn": ["prisma:generate"],
       "persistent": true,
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV"]
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV", "EMAIL_SIMULATED_FAILURES"]
     },
     "worker:dev": {
       "dependsOn": ["prisma:generate"],
       "persistent": true,
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV"]
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV", "EMAIL_SIMULATED_FAILURES"]
     },
     "build": {
       "dependsOn": [
@@ -42,7 +42,12 @@
     "test": {
       "dependsOn": ["prisma:generate"],
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV"]
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV", "EMAIL_SIMULATED_FAILURES"]
+    },
+    "test:e2e": {
+      "dependsOn": ["prisma:generate"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "PORT", "NODE_ENV", "EMAIL_SIMULATED_FAILURES"]
     }
   }
 }
