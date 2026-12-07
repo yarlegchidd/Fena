@@ -14,11 +14,12 @@
 - An order can use one eligible customer coupon. A category coupon applies only to matching items. Coupons are single use. Creating an order reserves the coupon, expiration releases it, and refunding a paid order leaves it used.
 - Creating an order reserves and deducts available stock. Payment does not deduct it again. Excess units are allowed only for products that permit backorders. Expiration or a full refund restores only units originally taken from stock.
 - VAT is calculated after discounts using the rates configured for the assessment: 20% for GB and 23% for IE. Each line's discount and VAT are rounded separately to the nearest minor unit, with halves rounded up.
-- A declined payment leaves the original ten-minute window in place. A full refund returns the recorded paid amount once. The completed and abandoned order counts remain historical after a refund.
+- A declined payment leaves the original payment window (configured by `ORDER_EXPIRATION_MINUTES`, default 10 minutes) in place. A full refund returns the recorded paid amount once. The completed and abandoned order counts remain historical after a refund.
 
 ## Known limitations
 
 - Email lookup selects a customer without verifying their identity. Public access to order history and order actions would require authentication and ownership checks.
+- Email delivery currently writes a simulated email inside a database transaction with a job row lock. A real provider call must run outside the transaction; keep transactions short for lease claims and recording the delivery result, and use provider idempotency or reconciliation to handle delivery followed by a crash before acknowledgement.
 - Payments, refunds, and email delivery are simulated. The app does not model physical fulfillment or returns.
 - A stopped or busy worker can delay expiration updates and release of stock and coupons. The API still blocks payment after the deadline. Failed confirmation jobs are retained after retries are exhausted, and the app has no admin retry control.
 - A page reload clears the cart and the browser's retry keys. If order creation may have succeeded, the shopper can check order history before placing another order. VAT rates are fixed in code, and the catalog is served without pagination.
