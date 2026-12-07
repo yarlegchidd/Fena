@@ -389,13 +389,21 @@ dd {
   padding-top: 20px;
   margin-top: 15px;
 }
-.payment-actions > p {
-  width: 100%;
-  margin-bottom: 4px;
-}
 .payment-actions button {
   font-size: 0.8rem;
   flex: 1;
+}
+.pay-actions {
+  flex-direction: column;
+  align-items: stretch;
+}
+.pay-actions .info-notice {
+  margin: 0;
+}
+.pay-actions .payment-test-action {
+  align-self: center;
+  color: #65706a;
+  font-size: 0.75rem;
 }
 .confirmation {
   border-top: 1px solid #e5eadf;
@@ -481,8 +489,5 @@ dd {
   }
   .product-art {
     height: 90px;
-  }
-  .payment-actions button {
-    flex-basis: 100%;
   }
 }

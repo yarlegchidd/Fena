@@ -18,7 +18,7 @@ export function OrderDetail({
   onBusy: (busy: boolean) => void;
 }) {
   const client = useQueryClient();
-  const [notice, setNotice] = useState("");
+  const [completedAction, setCompletedAction] = useState<Action | null>(null);
   const operation = useRef<{ action: Action; key: string } | null>(null);
   const order = useQuery({
     queryKey: ["order", id],
@@ -27,6 +27,9 @@ export function OrderDetail({
     refetchInterval: (query) =>
       query.state.data?.status === "PENDING_PAYMENT" ? 2000 : false,
   });
+  const hasPaid =
+    order.data?.paymentStatus === "PAID" ||
+    order.data?.paymentStatus === "REFUNDED";
   const confirmation = useQuery({
     queryKey: ["confirmation", id],
     queryFn: ({ signal }) =>
@@ -34,10 +37,11 @@ export function OrderDetail({
         `/orders/${encodeURIComponent(id)}/confirmation`,
         { signal },
       ),
+    enabled: hasPaid,
     refetchInterval: (query) =>
-      ["PENDING", "PROCESSING"].includes(query.state.data?.status ?? "") ||
-      (query.state.data?.status === "NOT_QUEUED" &&
-        order.data?.status !== "EXPIRED")
+      ["NOT_QUEUED", "PENDING", "PROCESSING"].includes(
+        query.state.data?.status ?? "",
+      )
         ? 2000
         : false,
   });
@@ -71,16 +75,10 @@ export function OrderDetail({
 
   async function perform(kind: Action) {
     onBusy(true);
-    setNotice("");
+    setCompletedAction(null);
     try {
       await action.mutateAsync(kind);
-      setNotice(
-        kind === "failure"
-          ? "Payment was declined. You can try again before the deadline."
-          : kind === "refund"
-            ? "Your full refund is complete."
-            : "Payment successful. Your order is confirmed.",
-      );
+      setCompletedAction(kind);
     } catch {
       return;
     } finally {
@@ -104,23 +102,25 @@ export function OrderDetail({
       </section>
     );
   const current = order.data;
+  const canPay = current.availableActions.includes("pay");
+  const deadline = dateTime(current.expiresAt);
+  const actionPending = busy || action.isPending;
   const emailLabels: Record<Confirmation["status"], string> = {
-    NOT_QUEUED: "Available after successful payment",
+    NOT_QUEUED: "Waiting for confirmation status",
     PENDING: "Confirmation queued",
     PROCESSING: "Preparing confirmation",
     COMPLETED: "Confirmation sent",
-    FAILED: "Confirmation delivery failed; your payment is still recorded",
+    FAILED: "Confirmation delivery failed. Your payment is still recorded.",
   };
 
   return (
     <section
       className="panel order-detail"
       aria-labelledby="order-title"
-      aria-busy={busy}
+      aria-busy={actionPending}
     >
       <div className="section-heading">
         <div>
-          <p className="eyebrow">Order details</p>
           <h2 id="order-title">Order {current.id.slice(0, 8)}</h2>
         </div>
         <span className={`status ${current.status.toLowerCase()}`}>
@@ -138,28 +138,32 @@ export function OrderDetail({
           <dt>Payment status</dt>
           <dd>{current.paymentStatus.toLowerCase()}</dd>
         </div>
-        <div>
-          <dt>Payment deadline</dt>
-          <dd>{dateTime(current.expiresAt)}</dd>
-        </div>
+        {!hasPaid && (
+          <div>
+            <dt>Payment deadline</dt>
+            <dd>{deadline}</dd>
+          </div>
+        )}
       </dl>
-      {current.availableActions.includes("pay") && (
-        <div className="payment-actions">
-          <p className="muted small">
-            Choose a simulated payment outcome. No real payment is taken.
-          </p>
+      {canPay && (
+        <div className="payment-actions pay-actions">
+          {completedAction === "failure" && (
+            <p className="info-notice" role="status">
+              Payment declined. Try again before {deadline}.
+            </p>
+          )}
           <button
             className="primary"
-            disabled={busy}
+            disabled={actionPending}
             onClick={() => void perform("success")}
           >
             {action.isPending && action.variables === "success"
               ? "Processing payment…"
-              : "Simulate successful payment"}
+              : "Pay order"}
           </button>
           <button
-            className="secondary"
-            disabled={busy}
+            className="text-button payment-test-action"
+            disabled={actionPending}
             onClick={() => void perform("failure")}
           >
             {action.isPending && action.variables === "failure"
@@ -168,20 +172,21 @@ export function OrderDetail({
           </button>
         </div>
       )}
-      {current.status === "PENDING_PAYMENT" &&
-        !current.availableActions.includes("pay") && (
-          <p className="info-notice">
-            The payment window has closed. Expiration is being processed.
-          </p>
-        )}
+      {!canPay && current.status === "PENDING_PAYMENT" && (
+        <p className="info-notice" role="status">
+          The payment window has closed. Expiration is being processed.
+        </p>
+      )}
+      {current.status === "EXPIRED" && (
+        <p className="info-notice" role="status">
+          The order expired before payment was completed.
+        </p>
+      )}
       {current.availableActions.includes("refund") && (
         <div className="payment-actions">
-          <p className="muted small">
-            Refund the full amount paid for this order.
-          </p>
           <button
             className="secondary"
-            disabled={busy}
+            disabled={actionPending}
             onClick={() => void perform("refund")}
           >
             {action.isPending ? "Processing refund…" : "Request full refund"}
@@ -189,43 +194,50 @@ export function OrderDetail({
         </div>
       )}
       <p role="status" className="success-notice">
-        {notice}
+        {completedAction === "refund" && "Your full refund is complete."}
+        {completedAction === "success" &&
+          current.status === "CONFIRMED" &&
+          "Payment successful. Your order is confirmed."}
       </p>
       <ErrorNotice error={action.error ?? order.error} />
-      <section className="confirmation" aria-labelledby="confirmation-title">
-        <h3 id="confirmation-title">Confirmation email</h3>
-        {confirmation.isPending && <p role="status">Checking confirmation…</p>}
-        <ErrorNotice error={confirmation.error} />
-        {confirmation.isError && (
-          <button
-            className="text-button"
-            onClick={() => void confirmation.refetch()}
-          >
-            Retry confirmation status
-          </button>
-        )}
-        {confirmation.data && (
-          <p role="status" className="muted small">
-            {emailLabels[confirmation.data.status]}
-          </p>
-        )}
-        {confirmation.data?.email && (
-          <details>
-            <summary>View simulated email</summary>
-            <p className="small">To: {confirmation.data.email.recipient}</p>
-            <p>
-              <strong>{confirmation.data.email.subject}</strong>
+      {hasPaid && (
+        <section className="confirmation" aria-labelledby="confirmation-title">
+          <h3 id="confirmation-title">Confirmation email</h3>
+          {confirmation.isPending && (
+            <p role="status">Checking confirmation…</p>
+          )}
+          <ErrorNotice error={confirmation.error} />
+          {confirmation.isError && (
+            <button
+              className="text-button"
+              onClick={() => void confirmation.refetch()}
+            >
+              Refresh confirmation status
+            </button>
+          )}
+          {confirmation.data && (
+            <p role="status" className="muted small">
+              {emailLabels[confirmation.data.status]}
             </p>
-            <pre>{confirmation.data.email.body}</pre>
-          </details>
-        )}
-      </section>
+          )}
+          {confirmation.data?.email && (
+            <details>
+              <summary>View test email</summary>
+              <p className="small">To: {confirmation.data.email.recipient}</p>
+              <p>
+                <strong>{confirmation.data.email.subject}</strong>
+              </p>
+              <pre>{confirmation.data.email.body}</pre>
+            </details>
+          )}
+        </section>
+      )}
       <button
         className="text-button"
-        disabled={busy || order.isFetching}
+        disabled={actionPending || order.isFetching}
         onClick={() => {
           void order.refetch();
-          void confirmation.refetch();
+          if (hasPaid) void confirmation.refetch();
         }}
       >
         Refresh order

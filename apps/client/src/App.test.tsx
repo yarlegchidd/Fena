@@ -225,14 +225,10 @@ describe("Orders workspace", () => {
     await user.click(
       screen.getByRole("button", { name: "Simulate failed payment" }),
     );
-    await screen.findByText(
-      "Payment was declined. You can try again before the deadline.",
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Simulate successful payment" }),
-    );
+    await screen.findByText(/^Payment declined\. Try again before /);
+    await user.click(screen.getByRole("button", { name: "Pay order" }));
     await screen.findByRole("button", { name: "Request full refund" });
-    await user.click(await screen.findByText("View simulated email"));
+    await user.click(await screen.findByText("View test email"));
     await screen.findByText("Total paid: £12.00");
     await user.click(
       screen.getByRole("button", { name: "Request full refund" }),
@@ -350,6 +346,30 @@ describe("Orders workspace", () => {
     );
   });
 
+  it("keeps refund available when confirmation delivery fails after payment", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/confirmation")
+          ? Response.json({ status: "FAILED", email: null })
+          : Response.json({
+              ...initialOrder,
+              status: "CONFIRMED",
+              paymentStatus: "PAID",
+              availableActions: ["refund"],
+            }),
+      ),
+    );
+    mount(<OrderDetail id={initialOrder.id} busy={false} onBusy={() => {}} />);
+    await screen.findByText(
+      "Confirmation delivery failed. Your payment is still recorded.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Request full refund" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Pay order" })).toBeNull();
+  });
+
   it("does not offer payment after the server closes the payment window", async () => {
     vi.stubGlobal(
       "fetch",
@@ -363,8 +383,9 @@ describe("Orders workspace", () => {
     await screen.findByText(
       "The payment window has closed. Expiration is being processed.",
     );
+    expect(screen.queryByRole("button", { name: "Pay order" })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Simulate successful payment" }),
+      screen.queryByRole("button", { name: "Simulate failed payment" }),
     ).toBeNull();
   });
 });
